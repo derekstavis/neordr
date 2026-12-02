@@ -214,6 +214,12 @@ integrated editor checks its health every five seconds and restarts it if
 needed. `neordr router --background` also ensures it is running and returns when
 ready. A per-editor bridge exits when its Neovim socket disappears.
 
+Workspace editors listen on `$XDG_CONFIG_HOME/herdr/run/<workspace>.sock`
+rather than in `/tmp`, because they outlive every Neordr process and temporary
+cleanup could otherwise unlink a live editor's socket and make it unreachable.
+Editors created by earlier versions keep their original `/tmp` socket until
+they exit.
+
 SIGINT/SIGTERM removes owned sockets. The default router uses a process lock and
 ownership marker to recover its own stale socket without replacing another
 listening server. Named stale sockets from an ungraceful shutdown are not

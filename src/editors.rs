@@ -247,10 +247,16 @@ pub fn create(
     }
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let key = format!("e{nonce:x}");
-    // Short private directory keeps Unix socket names valid on macOS as well.
-    let runtime = PathBuf::from(format!("/tmp/neordr-{}-{nonce:x}", std::process::id()));
-    fs::DirBuilder::new().mode(0o700).create(&runtime)?;
-    let socket = runtime.join("nvim.sock");
+    // Editors outlive every Neordr process, so their sockets must not live in
+    // /tmp, where cleanup tools may unlink them and leave the editor unreachable.
+    // This path is shorter than the bridge socket under herdr/sessions, so it
+    // adds no new risk of exceeding the Unix socket path limit.
+    let runtime = config.join("herdr/run");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&runtime)?;
+    let socket = runtime.join(format!("{key}.sock"));
     let mut command = editor_command(&socket);
     command
         .current_dir(&cwd)
@@ -264,7 +270,7 @@ pub fn create(
     let mut child = match detached(&mut command) {
         Ok(child) => child,
         Err(error) => {
-            let _ = fs::remove_dir_all(&runtime);
+            let _ = fs::remove_file(&socket);
             return Err(error);
         }
     };
@@ -330,11 +336,11 @@ pub fn create(
         // Only this just-created child is rolled back on startup failure.
         let _ = child.kill();
         let _ = child.wait();
-        let _ = fs::remove_dir_all(&runtime);
+        let _ = fs::remove_file(&socket);
     } else {
         thread::spawn(move || {
             let _ = child.wait();
-            let _ = fs::remove_dir_all(runtime);
+            let _ = fs::remove_file(socket);
         });
     }
     result

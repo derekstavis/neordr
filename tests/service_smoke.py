@@ -79,7 +79,7 @@ def main():
             created = json.loads(neordr('rpc', 'workspace.create', '--params',
                                         json.dumps({'cwd': '/tmp', 'focus': False})))
             assert created['root_pane']['cwd'] == '/tmp', created
-            nvims = subprocess.run(['pgrep', '-f', f'nvim --headless --listen /tmp/neordr-{before}-'],
+            nvims = subprocess.run(['pgrep', '-f', f"nvim --headless --listen {root / 'c/herdr/run'}/"],
                                    capture_output=True, text=True).stdout.split()
             assert nvims, 'workspace editor not found'
             workspace = int(nvims[0])

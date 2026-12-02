@@ -74,7 +74,7 @@ def main():
             created = json.loads(neordr('rpc', 'workspace.create', '--params',
                                         json.dumps({'cwd': cwd, 'focus': False})))
             assert created['root_pane']['cwd'] == cwd
-            matches = subprocess.run(['pgrep', '-f', f'nvim --headless --listen /tmp/neordr-{before}-'],
+            matches = subprocess.run(['pgrep', '-f', f"nvim --headless --listen {config / 'herdr/run'}/"],
                                      capture_output=True, text=True, check=True).stdout.split()
             assert len(matches) == 1, matches
             workspace = int(matches[0])
