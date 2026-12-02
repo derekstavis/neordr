@@ -104,6 +104,21 @@ close_terminal                                        *neordr-option-close*
 reorder_terminals                                      *neordr-option-reorder*
     Optional callbacks for terminal plugins. See |neordr-adapters|.
 
+tab_label_mode                                         *neordr-option-tab-label-mode*
+    Select the default Herdr tab label: 'cwd' (default) uses the tabpage's
+    current working directory; 'title' uses the current window's buffer name,
+    matching Neovim's default tabline label. An explicit label set through
+    tab.rename takes precedence. The label passed to tab.create labels the
+    newly created pane; it does not override this tab-label mode.
+
+tab_label(tabpage, number)                            *neordr-option-tab-label*
+    Optional callback returning the displayed label for a native tabpage; its
+    result takes precedence over explicit labels and 'tab_label_mode'.
+    Use this when a custom 'tabline' computes labels with its own rules.
+    Neovim exposes a custom tabline as one rendered string, not as separate
+    per-tab labels, so Neordr cannot infer arbitrary custom tabline labels.
+    Return nil or an empty string to use 'tab_label_mode'.
+
 ==============================================================================
 COMMANDS                                                       *neordr-commands*
 

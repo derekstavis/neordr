@@ -918,11 +918,15 @@ fn create_named_terminals_preserves_editor_and_uses_literal_cwd_and_environment(
         json!({"tab_id":terminal["tab"]["tab_id"],"label":"Unit tests"}),
     );
     assert_eq!(
+        fixture.rpc("tab.list", json!({}))["tabs"][1]["label"],
+        "Unit tests"
+    );
+    assert_eq!(
         fixture.rpc(
             "pane.get",
             json!({"pane_id":terminal["root_pane"]["pane_id"]})
         )["pane"]["label"],
-        "Unit tests"
+        "Tests"
     );
     let before = fixture.rpc("workspace.list", json!({}));
     assert!(
@@ -1366,35 +1370,18 @@ fn move_and_close_terminals_keep_surviving_jobs_and_editor_buffers() {
     let a = fixture.terminal("claude");
     let b = fixture.terminal("codex");
     let c = fixture.terminal("shell");
-    let tabs = || {
-        fixture.rpc("tab.list", json!({}))["tabs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["tab_id"].clone())
-            .collect::<Vec<_>>()
-    };
-    let before = tabs();
-    fixture.rpc("tab.move", json!({"tab_id":before[0],"insert_index":3}));
-    assert_eq!(
-        tabs(),
-        vec![before[1].clone(), before[2].clone(), before[0].clone()]
-    );
-    fixture.rpc("tab.move", json!({"tab_id":before[0],"insert_index":0}));
-    assert_eq!(tabs(), before);
-    let error = neordr::router::dispatch(
-        &fixture.config,
-        &protocol::Request {
-            id: "bounds".into(),
-            method: "tab.move".into(),
-            params: json!({"tab_id":before[0],"insert_index":4}),
-        },
-    );
-    assert_eq!(error["error"]["code"], "invalid_params");
-    assert_eq!(tabs(), before);
-    fixture.rpc("tab.close", json!({"tab_id":before[1]}));
+    let tabs = fixture.rpc("tab.list", json!({}))["tabs"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(tabs.len(), 1);
+    assert_eq!(tabs[0]["pane_count"], 3);
     fixture.rpc("pane.close", json!({"pane_id":a["pane"]}));
-    assert_eq!(tabs(), vec![before[2].clone()]);
+    fixture.rpc("pane.close", json!({"pane_id":b["pane"]}));
+    assert_eq!(
+        fixture.rpc("tab.list", json!({}))["tabs"][0]["tab_id"],
+        tabs[0]["tab_id"]
+    );
     let state = nvim::exec_lua(&fixture.socket, "local a,b,c,editor=...; return vim.json.encode({dead=not vim.api.nvim_buf_is_valid(a) and not vim.api.nvim_buf_is_valid(b), alive=vim.fn.jobwait({c},0)[1]==-1, text=vim.api.nvim_buf_get_lines(editor,0,-1,false)})",
         vec![a["buf"].as_i64().unwrap().into(),b["buf"].as_i64().unwrap().into(),c["job"].as_i64().unwrap().into(),c["editor"].as_i64().unwrap().into()]).unwrap();
     let state: Value = serde_json::from_str(state.as_str().unwrap()).unwrap();

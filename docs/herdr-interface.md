@@ -55,12 +55,16 @@ input-buffer exhaustion reproduced in this machine's Neovim 0.12.5
 ([upstream issue](https://github.com/neovim/neovim/issues/40577)). This uses no
 editor-version guess and retains Neovim's normal key handling.
 
-A displayed Herdr pane contains the entire Neovim editor. Selecting a different
-terminal changes Neovim focus rather than creating isolated terminal-only views.
-Semantic keys, text, paste and mouse input go to Neovim's input APIs. Herdr's
-workspace/terminal operations use the existing Neordr backend. Advertised methods
-are limited to supported workspace, tab, pane and agent discovery/focus operations
-and the existing create/split/rename/reorder/close operations.
+A Neovim process is one Herdr workspace. Each native Neovim tabpage becomes a
+Herdr tab, and each running terminal buffer in it becomes a pane. Selecting a
+tabpage or pane updates Neovim's active tab and terminal focus. A displayed
+Herdr pane still contains the entire Neovim editor rather than an isolated
+terminal-only view. Semantic keys, text, paste and mouse input go to Neovim's
+input APIs. File windows are not yet represented as virtual Herdr panes.
+
+Herdr's workspace/terminal operations use the existing Neordr backend. Advertised
+methods are limited to supported workspace, tab, pane and agent discovery/focus
+operations and the existing create/split/rename/reorder/close operations.
 
 The complete API and wire schema comes from the pinned upstream Git submodule,
 including operations Neordr does not implement. Dispatch uses typed requests and
@@ -86,7 +90,7 @@ warning; confirmations and other input prompts are never answered automatically.
 Named sessions and default-router aggregation are supported. SSH federation,
 surface-interest negotiation, private direct-terminal attach, graphics blobs,
 clipboard-image upload, Herdr plugin/integration management, agent resume,
-Herdr scrollback overlays, and Herdr-specific pane groups are not implemented.
+Herdr scrollback overlays, and virtual panes for editor file windows are not implemented.
 Unsupported operations return errors; unrecognized optional named controls are
 ignored. Neovim manages scrollback, windows, and editor behavior. Agent activity
 uses upstream screen/title detection for discovered Claude and Codex processes;

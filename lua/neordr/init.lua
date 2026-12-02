@@ -69,6 +69,8 @@ local function start(opts, bin, session, generation)
   backend.configure(session)
   backend.focus_terminal = opts.focus_terminal
   backend.label_terminal = opts.label_terminal
+  backend.tab_label = opts.tab_label
+  backend.tab_label_mode = opts.tab_label_mode or 'cwd'
   backend.create_terminal = opts.create_terminal
   backend.split_terminal = opts.split_terminal
   backend.close_terminal = opts.close_terminal

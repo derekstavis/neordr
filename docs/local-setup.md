@@ -6,10 +6,10 @@ start with [installation](installation.md).
 ## Session and terminal model
 
 The default session groups all discovered Neovim editors. One editor process is
-one workspace; native Neovim tabpages remain editor layout. Each managed terminal
-buffer becomes a virtual Herdr tab with one pane. Selecting it focuses the
-buffer in input mode, including terminals in other native tabpages. The complete
-editor remains visible.
+one workspace; each native Neovim tabpage is a Herdr tab, and each running
+terminal buffer in that tabpage is a Herdr pane. Selecting a pane switches to its
+tabpage and focuses its terminal in input mode. File windows remain in Neovim's
+full editor view and are not listed as Herdr panes.
 
 Creating a workspace launches a detached headless Neovim in the requested
 absolute directory, loads your normal configuration, and starts an initial
@@ -20,9 +20,12 @@ locally. All modified nonterminal buffers, including hidden ones, must be saved
 first. There is currently no forced-discard API. Closing the last workspace
 leaves the default session available for creation through Herdr or Moshi.
 
-A new terminal uses the configured adapter, or a shell split without one.
-Splitting right or down opens an adjacent terminal window; jobs remain separate
-sidebar entries. Closing a terminal preserves the other jobs and file buffers.
+A new Herdr tab creates a Neovim tabpage and starts its terminal there. Splitting
+a terminal right or down opens an adjacent terminal window in the same tabpage,
+so the terminals appear as panes in one Herdr tab. Tabs can have different
+working directories. Closing a pane preserves other jobs and file buffers;
+closing a Herdr tab closes its Neovim tabpage after checking visible modified
+file buffers.
 
 Bare `herdr` (the Neordr alias) and `--session default` follow the selected editor,
 or the first available workspace. The workspace gesture picker switches across
@@ -162,6 +165,8 @@ Configure `setup` with the callbacks your plugin implements:
 | `session` | Optional explicit session name: 1–64 ASCII letters, digits, hyphens, or underscores; `default` is reserved. Defaults to a generated per-editor name. |
 | `focus_terminal(buf)` | Restore/focus the plugin's terminal panel; return true when handled. |
 | `label_terminal(buf)` | Return the plugin's display label for the buffer. |
+| `tab_label_mode` | Choose `cwd` (default) or `title` (the current window's buffer name) for native tab labels. |
+| `tab_label(tabpage, number)` | Return a custom native tabpage's displayed label. Use this to share the label logic from a custom Neovim `tabline`; Neovim does not expose arbitrary per-tab custom labels. |
 | `create_terminal(opts)` | Create and return a new terminal buffer. Apply `cwd`, `env`, and `label`; call `prepare` before starting its job. |
 | `split_terminal(opts)` | Create and return a terminal buffer beside `target_win` / `target_buf`, with `direction`, `ratio`, `cwd`, `env`, and `label`. |
 | `close_terminal(buf)` | Close through the plugin's lifecycle; return true when handled. |

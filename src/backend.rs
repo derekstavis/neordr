@@ -93,7 +93,7 @@ pub fn initialize(instance: &Instance, session: &str) -> Result<()> {
     // deferred mutation and can time out before the bridge opens its endpoint.
     if nvim::read_lua(
         &instance.socket,
-        "local p=package.loaded['neordr.backend']; return p ~= nil and p.activity_version == 1 and p.session == ...",
+        "local p=package.loaded['neordr.backend']; return p ~= nil and p.activity_version == 4 and p.session == ...",
         vec![session.into()],
     )?
     .as_bool()
@@ -103,7 +103,7 @@ pub fn initialize(instance: &Instance, session: &str) -> Result<()> {
     }
     nvim::exec_lua(
         &instance.socket,
-        "local code,session=...; local key='neordr.backend'; if not package.loaded[key] or package.loaded[key].activity_version ~= 1 then package.loaded[key]=assert(loadstring(code))() end; return package.loaded[key].configure(session)",
+        "local code,session=...; local key='neordr.backend'; if not package.loaded[key] or package.loaded[key].activity_version ~= 4 then package.loaded[key]=assert(loadstring(code))() end; return package.loaded[key].configure(session)",
         vec![
             include_str!("../lua/neordr/backend.lua").into(),
             session.into(),
@@ -151,6 +151,11 @@ pub fn internal<T: DeserializeOwned>(instance: &Instance, method: &Internal) -> 
 }
 pub fn snapshot(instance: &Instance) -> Result<Snapshot> {
     internal(instance, &Internal::Snapshot(EmptyParams {}))
+}
+
+pub fn create_initial_tab(instance: &Instance, params: &TabCreateParams) -> Result<ResponseResult> {
+    let request = serde_json::json!({ "method": "neordr.initial_tab", "params": params });
+    lua(instance, &request, false)
 }
 pub fn empty_session_snapshot() -> SessionSnapshot {
     SessionSnapshot {

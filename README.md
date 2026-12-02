@@ -93,8 +93,10 @@ flowchart LR
 ```
 
 Neovim owns editor state, terminal processes, and rendering. The default session
-groups editors: each Neovim process is one workspace, and terminal buffers become
-virtual Herdr tabs and panes. Native Neovim tabs remain ordinary editor layout.
+groups editors: each Neovim process is one workspace, each native Neovim tabpage
+becomes a Herdr tab, and running terminal buffers become Herdr panes within that
+tab. File windows remain part of the full Neovim editor view and are not listed
+as Herdr panes.
 Creating a workspace launches a detached headless editor in its directory,
 loading your Neovim configuration. Several workspaces can use the same directory.
 Closing a workspace exits its editor and jobs, including editors opened locally;
@@ -141,7 +143,7 @@ connection detaches only that remote UI.
 | Multiple clients | All clients share Neovim's focus and layout. The smallest attached UI constrains the editor size. |
 | Agent status | Foreground Claude/Codex detection with activity inferred from observed terminal screens and titles; unrecognized states remain `unknown` or retain the last known state. |
 | Capture | Visible and bounded recent terminal text. Exact soft-wrap reconstruction and ANSI capture are unavailable. |
-| Herdr features | Supported operations are a subset. Herdr multi-pane tab groups, plugins, and direct binary terminal control/observation are not implemented; Moshi uses the supported JSON-lines CLI adapter. |
+| Herdr features | Supported operations are a subset. Terminal panes group by Neovim tabpage; editor file windows, plugins, and direct binary terminal control/observation are not exposed as Herdr panes. Moshi uses the supported JSON-lines CLI adapter. |
 | Platforms | macOS and Linux targets; no Windows support. Published build and test results are recorded in CI. |
 
 Session and pane identities include the owning editor's generation. Stale

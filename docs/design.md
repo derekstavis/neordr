@@ -66,9 +66,15 @@ allowance expires after 30 seconds and is cancelled by UI typing or ordinary
 API input; returning to a shell after agent exit does not renew it.
 
 The terminal adapter's `create_terminal(opts)` callback keeps plugin ownership
-of terminal jobs and panels. Explicit labels override dynamic terminal titles
-without changing the stable pane or tab IDs. New workspaces start an editor in the requested directory; terminal creation
-can override its job cwd without changing other workspaces.
+of terminal jobs and panels. Pane labels can follow dynamic terminal titles.
+Tab labels default to each native tabpage's working directory, with the
+current-window buffer name available through `tab_label_mode = 'title'`.
+Custom tablines can provide the `tab_label(tabpage, number)` setup callback
+because Neovim exposes the rendered line as one string rather than exposing
+individual labels. Explicit tab labels override the selected mode without
+changing stable pane or tab IDs. New workspaces start an editor in the
+requested directory; terminal creation can override its job cwd without
+changing other workspaces.
 
 Discovery uses Neovim 0.12's experimental `nvim__exec_lua_fast` entry point for
 bounded identity reads, so modal prompts do not hide a running session. Normal
@@ -104,11 +110,12 @@ If acknowledgement fails, the connection detaches instead of forwarding text to
 an uncertain target. Failed actions are never replayed into a shell. Prefix state and
 workspace-navigation input belong to each attachment, not global Neovim mappings.
 
-Tabs cycle terminal buffers through the existing focus adapter. Pane gestures
-cycle visible Neovim splits (a presentation-level extension; the API model still
-has one pane per virtual tab). The default workspace navigator obtains the full
-session list and switches the remote UI between editors after acknowledging
-prior input. Explicit legacy bridge-name attachments remain pinned. A new attachment is required to pick up a rebuilt transport executable.
+Tab gestures switch native Neovim tabpages. Pane gestures cycle the running
+terminal buffers in the active tabpage; file windows are not exposed as Herdr
+panes. The default workspace navigator obtains the full session list and
+switches the remote UI between editors after acknowledging prior input. Explicit
+legacy bridge-name attachments remain pinned. A new attachment is required to
+pick up a rebuilt transport executable.
 
 Zoom uses a floating window showing the same buffer, leaving the original split
 tree and plugin window identities intact. It resizes with the editor and records

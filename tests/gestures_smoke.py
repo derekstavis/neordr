@@ -41,8 +41,8 @@ def main():
         try:
             children.append(subprocess.Popen([str(BIN), 'router'], env=env, stdout=log, stderr=log))
             eventually(lambda: (root/'config/herdr/herdr.sock').exists())
-            editor = subprocess.Popen(['nvim', '--headless', '-i', 'NONE', '--listen', str(address)] +
-                ([] if full_config else ['-u', 'NONE']), env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            editor = subprocess.Popen(['nvim', '--headless', '-i', 'NONE', '-n', '--listen', str(address)] +
+                ([] if full_config else ['-u', 'NONE']), cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
             children.append(editor)
             eventually(address.exists)
             if full_config:
@@ -57,7 +57,9 @@ def main():
             original = evaluate("vim.api.nvim_buf_set_lines(0,0,-1,false,{'unsaved editor text'}); return vim.api.nvim_get_current_buf()")
             ws = rpc(endpoint, 'workspace.list')['workspaces'][0]['workspace_id']
             a = rpc(endpoint, 'tab.create', {'workspace_id': ws, 'label': 'First', 'focus': True})['root_pane']
-            b = rpc(endpoint, 'tab.create', {'workspace_id': ws, 'label': 'Second', 'focus': True})['root_pane']
+            b = rpc(endpoint, 'pane.split', {'target_pane_id': a['pane_id'], 'direction': 'right',
+                          'label': 'Second', 'focus': False})['pane']
+            c = rpc(endpoint, 'tab.create', {'workspace_id': ws, 'label': 'Third', 'focus': True})['root_pane']
             second_ws = rpc(router, 'workspace.create', {'label': 'Other workspace', 'focus': True})['workspace']['workspace_id']
             rpc(router, 'workspace.move', {'workspace_id': ws, 'insert_index': 0})
             rpc(router, 'pane.focus', {'pane_id': a['pane_id']})
@@ -97,13 +99,13 @@ def main():
             def focused(pane):
                 return next(p['pane_id'] for p in rpc(endpoint, 'pane.list')['panes'] if p['focused']) == pane['pane_id']
             send(b'\x02n')
-            eventually(lambda: focused(b))
+            eventually(lambda: focused(c))
             send(b'\x02p')
             eventually(lambda: focused(a))
             # A chord split over transport reads must still be recognized.
-            send(b'\x02'); time.sleep(.06); send(b'2')
-            eventually(lambda: focused(b))
-            send(b'\x021')
+            send(b'\x02'); time.sleep(.06); send(b'3')
+            eventually(lambda: focused(c))
+            send(b'\x022')
             eventually(lambda: focused(a))
             source = evaluate('return vim.api.nvim_get_current_win()')
             layout = evaluate('return vim.json.encode(vim.fn.winlayout())')
@@ -118,7 +120,7 @@ def main():
             eventually(lambda: evaluate("return require('neordr.backend').zoom == nil") == 'true')
             assert evaluate('return vim.api.nvim_get_current_win()') == source
             assert evaluate('return vim.json.encode(vim.fn.winlayout())') == layout
-            # Two-finger swipes cycle visible Neovim splits, including the editor.
+            # Pane gestures cycle terminal buffers in the current native tabpage.
             send(b'\x02\t')
             eventually(lambda: evaluate('return vim.api.nvim_get_current_win()') != source)
             send(b'\x02\x1b[Z')
@@ -170,14 +172,14 @@ def main():
                         expected = sidebar_b
                     eventually(lambda: capture_file.read_bytes() == expected)
             # Typing immediately adjacent to a swipe must keep its original target.
-            send(b'before-swipe\x02nafter-swipe')
+            send(b'before-swipe\x02\tafter-swipe')
             eventually(lambda: capture.exists() and b'before-swipe' in capture.read_bytes())
             eventually(lambda: capture_b.exists() and b'after-swipe' in capture_b.read_bytes())
             assert b'after-swipe' not in capture.read_bytes()
             assert b'before-swipe' not in capture_b.read_bytes()
-            send(b'\x02p')
+            send(b'\x02\x1b[Z')
             eventually(lambda: focused(a))
-            burst = b''.join(f'A{i:02d}\x02nB{i:02d}\x02p'.encode() for i in range(20))
+            burst = b''.join(f'A{i:02d}\x02\tB{i:02d}\x02\x1b[Z'.encode() for i in range(20))
             send(burst)
             expected_a = sidebar_a + b'before-swipe' + b''.join(f'A{i:02d}'.encode() for i in range(20))
             expected_b = sidebar_b + b'after-swipe' + b''.join(f'B{i:02d}'.encode() for i in range(20))

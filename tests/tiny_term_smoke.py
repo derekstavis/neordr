@@ -22,6 +22,7 @@ def main():
         for key in ['NVIM','HERDR_SESSION','HERDR_ENV']: env.pop(key,None)
         log=open(root/'startup.log','w')
         router=subprocess.Popen([str(binary),'router'],env=env,stdout=log,stderr=log)
+        router_socket=root/'config/herdr/herdr.sock'
         address=root/'nvim.sock'
         editor=None
         try:
@@ -62,17 +63,20 @@ def main():
             eventually(lambda:marker.exists() and pane in marker.read_text())
             assert marker.read_text() == f'{project}\nadapter-kept\n{pane}\n'
             rpc(endpoint,'tab.rename',{'tab_id':created['tab']['tab_id'],'label':'Renamed tests'})
-            assert lua(env,address,f"return require('config.terminal_tabs').label({remote['buf']})") == 'Renamed tests'
+            assert next(t for t in rpc(endpoint,'tab.list')['tabs'] if t['tab_id']==created['tab']['tab_id'])['label'] == 'Renamed tests'
+            rpc(endpoint,'pane.rename',{'pane_id':pane,'label':'Renamed terminal'})
+            assert rpc(endpoint,'pane.get',{'pane_id':pane})['pane']['label'] == 'Renamed terminal'
             rpc(endpoint,'tab.move',{'tab_id':created['tab']['tab_id'],'insert_index':0})
             assert rpc(endpoint,'tab.list')['tabs'][0]['tab_id'] == created['tab']['tab_id']
             def panel_buffers():
                 return json.loads(lua(env,address,"local w=require('tiny-term.window'); local t=require('tiny-term.terminal'); "
                     "local bs={}; for _,id in ipairs(w.get_split_terminals(vim.api.nvim_get_current_win())) do bs[#bs+1]=t.get(id).buf end; return vim.json.encode(bs)"))
-            assert panel_buffers() == [remote['buf'],first['buf'],second['buf']]
+            order = panel_buffers()
+            assert order == [remote['buf']], order
             lua(env,address,"require('config.terminal').toggle(); return true")
-            rpc(endpoint,'tab.move',{'tab_id':created['tab']['tab_id'],'insert_index':3})
+            rpc(endpoint,'tab.move',{'tab_id':created['tab']['tab_id'],'insert_index':2})
             rpc(endpoint,'pane.focus',{'pane_id':pane})
-            assert panel_buffers() == [first['buf'],second['buf'],remote['buf']]
+            assert panel_buffers() == order
             rpc(endpoint,'tab.close',{'tab_id':created['tab']['tab_id']})
             eventually(lambda:len(rpc(endpoint,'pane.list')['panes'])==2)
             rpc(endpoint,'pane.focus',{'pane_id':first['pane']})
@@ -81,12 +85,13 @@ def main():
             rpc(endpoint,'pane.close',{'pane_id':first['pane']})
             eventually(lambda:len(rpc(endpoint,'pane.list')['panes'])==1)
             assert rpc(endpoint,'pane.list')['panes'][0]['pane_id'] == second['pane']
+            assert panel_buffers() == [second['buf']]
             other = rpc(endpoint,'workspace.create',{'label':'Disposable workspace','focus':True})
             other_ws = other['workspace']['workspace_id']
-            rpc(endpoint,'tab.create',{'workspace_id':other_ws,'label':'Second disposable terminal','focus':True})
+            rpc(router_socket,'tab.create',{'workspace_id':other_ws,'label':'Second disposable terminal','focus':True})
             rpc(endpoint,'pane.focus',{'pane_id':second['pane']})
             survivor = lua(env,address,'return vim.api.nvim_get_current_buf()')
-            rpc(endpoint,'workspace.close',{'workspace_id':other_ws})
+            rpc(router_socket,'workspace.close',{'workspace_id':other_ws})
             assert lua(env,address,'return vim.api.nvim_get_current_buf()') == survivor
             assert [p['pane_id'] for p in rpc(endpoint,'pane.list')['panes']] == [second['pane']]
             assert lua(env,address,"return #require('tiny-term').list()") == '1'

@@ -41,7 +41,7 @@ def main():
         children=[]
         log=open(root/'log','w')
         def start(args):
-            child=subprocess.Popen(args,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=log)
+            child=subprocess.Popen(args,env=env,cwd=root,stdin=subprocess.DEVNULL,stdout=log,stderr=log)
             children.append(child)
             return child
         try:
@@ -92,7 +92,7 @@ def main():
             b=rpc(router,'pane.split',{'target_pane_id':a['pane_id'],'direction':'right','focus':True,'label':'Right','env':{'NEORDR_SPLIT_PROBE':'kept'}})['pane']
             b_buf=details(b['pane_id'])['neordr']['buf']
             b_win=win(b_buf)
-            assert a['tab_id'] != b['tab_id'] and a['workspace_id']==b['workspace_id']
+            assert a['tab_id'] == b['tab_id'] and a['workspace_id']==b['workspace_id']
             assert win(a_buf)==a_win and b_win!=a_win
             assert geometry(b_win)['pos'][1] > geometry(a_win)['pos'][1]
             assert geometry(b_win)['pos'][0] == geometry(a_win)['pos'][0]
@@ -158,7 +158,9 @@ def main():
             assert evaluate(f'return vim.api.nvim_buf_get_lines({editor["buf"]},0,1,false)[1]')=='KEEP UNSAVED EDITOR'
             if full: assert evaluate("return #require('tiny-term').list()")=='1'
             print(('Full config' if full else 'Minimal config')+': right/down/nested splits, focus, independent IDs, editor preservation, input, hide/restore, close' + (', and real Moshi actions' if with_moshi else ' (Moshi gateway check explicitly skipped)') + ': PASS')
-        except Exception:
+        except Exception as error:
+            if hasattr(error, 'stdout') or hasattr(error, 'stderr'):
+                print('Command output:', getattr(error, 'stdout', None), getattr(error, 'stderr', None))
             log.flush(); print((root/'log').read_text()[-4000:]); raise
         finally:
             for child in reversed(children):

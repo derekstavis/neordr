@@ -302,15 +302,15 @@ pub fn create(
         }
         // A fresh workspace starts with a shell, like Herdr; the editor remains
         // available alongside it and retains its normal configured layout.
-        let ResponseResult::TabCreated { tab, root_pane } = backend::dispatch(
+        let ResponseResult::TabCreated { tab, root_pane } = backend::create_initial_tab(
             &instance,
-            &api::Command::Herdr(Method::TabCreate(TabCreateParams {
+            &TabCreateParams {
                 workspace_id: None,
                 cwd: Some(cwd.to_string_lossy().into()),
                 label: None,
                 env: Default::default(),
                 focus: true,
-            })),
+            },
         )?
         else {
             anyhow::bail!("invalid terminal creation response")

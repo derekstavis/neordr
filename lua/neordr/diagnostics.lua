@@ -1,6 +1,6 @@
 -- Read-only, bounded checks shared by setup and :checkhealth.
 local M = {}
-local callbacks = { 'focus_terminal', 'label_terminal', 'create_terminal',
+local callbacks = { 'focus_terminal', 'label_terminal', 'tab_label', 'create_terminal',
   'split_terminal', 'close_terminal', 'reorder_terminals' }
 
 function M.requirements()
@@ -18,6 +18,9 @@ function M.validate(opts)
     if opts[key] ~= nil and type(opts[key]) ~= 'function' then
       return nil, key .. ' must be a function'
     end
+  end
+  if opts.tab_label_mode ~= nil and opts.tab_label_mode ~= 'cwd' and opts.tab_label_mode ~= 'title' then
+    return nil, "tab_label_mode must be 'cwd' or 'title'"
   end
   if opts.session ~= nil and (type(opts.session) ~= 'string' or #opts.session == 0
       or #opts.session > 64 or opts.session == 'default' or opts.session:find('[^a-zA-Z0-9_-]')) then

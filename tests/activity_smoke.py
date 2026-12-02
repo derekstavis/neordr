@@ -61,7 +61,11 @@ def main():
                 snapshot = rpc(rig.endpoint, 'session.snapshot')['snapshot']
                 row = next(p for p in snapshot['panes'] if p['pane_id'] == a['pane_id'])
                 tab = next(t for t in snapshot['tabs'] if t['tab_id'] == a['tab_id'])
-                assert row['agent_status'] == tab['agent_status'] == status
+                assert row['agent_status'] == status
+                priority = {'unknown': 0, 'idle': 1, 'working': 2, 'done': 3, 'blocked': 4}
+                expected_tab = max((p['agent_status'] for p in snapshot['panes'] if p['tab_id'] == a['tab_id']),
+                                   key=priority.__getitem__)
+                assert tab['agent_status'] == expected_tab
                 assert agents(rig.endpoint)[source]['state_change_seq'] == a['state_change_seq']
                 return a
             rig.title('codex', 'Codex')

@@ -122,9 +122,12 @@ def main():
                 eventually(lambda: marker.exists() and marker.read_text() == 'right')
             except AssertionError:
                 print('Input failure:', evaluate(ib, "return vim.json.encode({mode=vim.api.nvim_get_mode(),buf=vim.api.nvim_get_current_buf(),snapshot=require('neordr.backend').snapshot()})")); print('file:',marker.read_text() if marker.exists() else 'missing'); raise
-            # Native tabpages keep their directories and are not Herdr workspaces.
+            # Native tabpages are Herdr tabs in the same editor workspace.
             evaluate(ib, "vim.cmd('stopinsert'); vim.cmd('tabnew'); return true")
             eventually(lambda: evaluate(ib, 'return vim.api.nvim_get_mode().mode') == 'n')
+            native = rpc(eb, 'tab.list')['tabs']
+            assert len(native) == 2 and native[0]['tab_id'] == b['tab']['tab_id']
+            assert native[1]['pane_count'] == 0
             client.send({'ClientShellPaneInput': {'pane_id': b['root_pane']['pane_id'],
                 'events': [{'TextCommit': ":lua vim.g.native_tab_input='ok'\r"}]}})
             eventually(lambda: evaluate(ib, 'return vim.g.native_tab_input') == 'ok')
@@ -134,7 +137,7 @@ def main():
             client.request('pane.focus', {'pane_id': b['root_pane']['pane_id']})
             assert evaluate(ib, 'return vim.api.nvim_tabpage_get_number(0)') == '1'
             client.request('pane.focus', {'pane_id': terminal['root_pane']['pane_id']})
-            assert evaluate(ib, 'return vim.api.nvim_tabpage_get_number(0)') == '2'
+            assert evaluate(ib, 'return vim.api.nvim_tabpage_get_number(0)') == '3'
             hidden = evaluate(ib, "local b=vim.api.nvim_create_buf(true,false); vim.api.nvim_buf_set_lines(b,0,-1,false,{'unsaved'}); return b")
             error = client.request('workspace.close', {'workspace_id': b['workspace']['workspace_id']}, error=True)
             assert error['code'] == 'modified_buffer', error

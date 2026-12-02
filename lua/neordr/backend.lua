@@ -1,16 +1,28 @@
 local M = type(package.loaded['neordr.backend']) == 'table' and package.loaded['neordr.backend']
   or { session = nil, next_pane = 0 }
-M.activity_version = 1
+M.activity_version = 4
+M.tab_label_mode = M.tab_label_mode or 'cwd'
 M.agent_activity = M.agent_activity or {}
 M.activity_clock = M.activity_clock or 0
 M.launches = M.launches or {}
 M.gesture_markers = M.gesture_markers or {}
 M.gesture_results = M.gesture_results or {}
 M.next_marker = M.next_marker or 0
+M.next_tab = M.next_tab or 0
+M.last_terminal = M.last_terminal or {}
+M.pane_rects = M.pane_rects or {}
 local api = vim.api
 local function array(t) return setmetatable(t or {}, vim._empty_array_mt) end
 local function fail(code, message) error({ code = code, message = message }, 0) end
 local function workspace() return assert(M.session) .. ':g' .. assert(vim.g.neordr_generation) .. ':w1' end
+local function tab_id(tab)
+  local ok, id = pcall(api.nvim_tabpage_get_var, tab, 'neordr_tab_id')
+  if ok and type(id) == 'string' then return id end
+  M.next_tab = M.next_tab + 1
+  id = workspace() .. ':t' .. M.next_tab
+  api.nvim_tabpage_set_var(tab, 'neordr_tab_id', id)
+  return id
+end
 local function tab_of(buf)
   local tab = vim.b[buf].neordr_tabpage
   if tab and api.nvim_tabpage_is_valid(tab) then return tab end
@@ -18,11 +30,33 @@ local function tab_of(buf)
   return api.nvim_get_current_tabpage()
 end
 
+local function tabpage_label(tab, number)
+  if M.tab_label then
+    local ok, label = pcall(M.tab_label, tab, number)
+    if ok and type(label) == 'string' and label ~= '' then return label end
+  end
+  local ok, label = pcall(api.nvim_tabpage_get_var, tab, 'neordr_user_label')
+  if ok and type(label) == 'string' and label ~= '' then return label end
+  if M.tab_label_mode == 'cwd' then
+    local cwd = vim.fn.getcwd(-1, number)
+    if cwd ~= '' then return cwd end
+  end
+  -- Neovim's default tabline labels a tabpage with the current window's
+  -- buffer name. Terminal OSC titles are pane metadata, not tab titles.
+  local win_ok, win = pcall(api.nvim_tabpage_get_win, tab)
+  if win_ok and api.nvim_win_is_valid(win) then
+    local name = api.nvim_buf_get_name(api.nvim_win_get_buf(win))
+    if name ~= '' then return name end
+  end
+  return 'Tab ' .. number
+end
+
 function M.register(buf)
   if not vim.b[buf].neordr_pane then
     M.next_pane = M.next_pane + 1
-    vim.b[buf].neordr_pane = workspace(tab_of(buf)) .. ':p' .. M.next_pane
-    vim.b[buf].neordr_tabpage = tab_of(buf)
+    local tab = tab_of(buf)
+    vim.b[buf].neordr_pane = workspace() .. ':p' .. M.next_pane
+    vim.b[buf].neordr_tabpage = tab
   end
   return vim.b[buf].neordr_pane
 end
@@ -68,16 +102,40 @@ function M.prepare(buf, env)
   return result
 end
 
-local function pane_layout(pane)
-    local win = pane.neordr.buf and vim.fn.bufwinid(pane.neordr.buf) or -1
-    if M.zoom and api.nvim_win_is_valid(M.zoom.win) and api.nvim_win_get_buf(M.zoom.win) == pane.neordr.buf then
-      win = M.zoom.win
+local function pane_layout(tab, rows)
+  local visible, focused = array(), nil
+  local left, top, right, bottom
+  for _, pane in ipairs(rows) do
+    local win = -1
+    if pane.neordr.buf then
+      for _, candidate in ipairs(api.nvim_tabpage_list_wins(tab)) do
+        if api.nvim_win_get_buf(candidate) == pane.neordr.buf then win = candidate; break end
+      end
     end
-    local rect = { x = 0, y = 0, width = win > 0 and api.nvim_win_get_width(win) or vim.o.columns,
-      height = win > 0 and api.nvim_win_get_height(win) or vim.o.lines - 2 }
-    return { workspace_id = pane.workspace_id, tab_id = pane.tab_id,
-      zoomed = M.zoom ~= nil and api.nvim_win_is_valid(M.zoom.win), area = rect, focused_pane_id = pane.pane_id,
-      panes = array({ { pane_id = pane.pane_id, focused = true, rect = rect } }), splits = array() }
+    local rect
+    if win > 0 and api.nvim_win_is_valid(win) and api.nvim_win_get_tabpage(win) == tab then
+      local pos = api.nvim_win_get_position(win)
+      rect = { x = pos[2], y = pos[1], width = api.nvim_win_get_width(win), height = api.nvim_win_get_height(win) }
+      M.pane_rects[pane.pane_id] = rect
+    elseif pane.neordr.buf then
+      rect = M.pane_rects[pane.pane_id] or { x = 0, y = 1, width = vim.o.columns,
+        height = math.max(1, vim.o.lines - vim.o.cmdheight - 1) }
+    else
+      rect = { x = 0, y = 1, width = vim.o.columns,
+        height = math.max(1, vim.o.lines - vim.o.cmdheight - 1) }
+    end
+    visible[#visible + 1] = { pane_id = pane.pane_id, focused = pane.focused, rect = rect }
+    left, top = math.min(left or rect.x, rect.x), math.min(top or rect.y, rect.y)
+    right, bottom = math.max(right or rect.x + rect.width, rect.x + rect.width),
+      math.max(bottom or rect.y + rect.height, rect.y + rect.height)
+    if pane.focused then focused = pane.pane_id end
+  end
+  if #visible == 0 then return nil end
+  local area = { x = left, y = top, width = right - left, height = bottom - top }
+  local zoomed = M.zoom ~= nil and api.nvim_win_is_valid(M.zoom.win)
+    and api.nvim_win_get_tabpage(M.zoom.win) == tab
+  return { workspace_id = workspace(tab), tab_id = tab_id(tab), zoomed = zoomed, area = area,
+    focused_pane_id = focused or visible[1].pane_id, panes = visible, splits = array() }
 end
 
 local function activity_screen(buf)
@@ -137,10 +195,14 @@ function M.snapshot()
     if M.last_snapshot then return vim.deepcopy(M.last_snapshot) end
     fail('editor_busy', 'No workspace snapshot is available yet')
   end
-  local panes, tabs, workspaces = array(), array(), array()
+  local panes, tabs, workspaces, layouts = array(), array(), array(), array()
   local current_tab, current_buf = api.nvim_get_current_tabpage(), api.nvim_get_current_buf()
-  local by_tab = {}
-  for _, tab in ipairs(api.nvim_list_tabpages()) do by_tab[tab] = {} end
+  local by_tab, tab_rows, page_number = {}, {}, {}
+  local pages = api.nvim_list_tabpages()
+  for number, tab in ipairs(pages) do
+    by_tab[tab] = {}
+    page_number[tab] = number
+  end
   for _, buf in ipairs(api.nvim_list_bufs()) do
     if api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == 'terminal' then
       local channel = vim.bo[buf].channel
@@ -151,7 +213,7 @@ function M.snapshot()
         local ws = workspace(tab)
         local title = vim.b[buf].term_title or api.nvim_buf_get_name(buf)
         local row = {
-          pane_id = pane, terminal_id = pane, workspace_id = ws, tab_id = pane .. ':tab',
+          pane_id = pane, terminal_id = pane, workspace_id = ws, tab_id = tab_id(tab),
           focused = tab == current_tab and buf == current_buf,
           cwd = vim.b[buf].osc7_dir or vim.fn.getcwd(-1, api.nvim_tabpage_get_number(tab)),
           title = title, terminal_title = title,
@@ -167,39 +229,54 @@ function M.snapshot()
     end
   end
   local ws, rows = workspace(), {}
-  for _, tab in ipairs(api.nvim_list_tabpages()) do
+  for _, tab in ipairs(pages) do
+    tab_rows[tab] = by_tab[tab]
     for _, row in ipairs(by_tab[tab]) do rows[#rows + 1] = row end
   end
   -- Native tabpages stay editor layout, not separate Herdr workspaces.
   if #rows == 0 then
     local pane = ws .. ':editor'
-    rows[1] = { pane_id = pane, terminal_id = pane, workspace_id = ws, tab_id = pane .. ':tab',
+    local editor = { pane_id = pane, terminal_id = pane, workspace_id = ws, tab_id = tab_id(current_tab),
       focused = true, cwd = M.cwd, label = 'Editor', agent_status = 'unknown', revision = 0,
       neordr = { tabpage = current_tab } }
+    rows[1] = editor
+    tab_rows[current_tab][1] = editor
   end
-  local rank = {}
-  for i, buf in ipairs(M.terminal_order or {}) do rank[buf] = i end
-  table.sort(rows, function(a, b)
-    local ab, bb = a.neordr.buf or 0, b.neordr.buf or 0
-    local ar, br = rank[ab] or math.huge, rank[bb] or math.huge
-    return ar == br and ab < bb or ar < br
-  end)
-  local active = rows[1]
-  for _, row in ipairs(rows) do if row.focused then active = row end end
-  active.focused = true
-  for i, row in ipairs(rows) do
-    panes[#panes + 1] = row
-    tabs[#tabs + 1] = { tab_id = row.tab_id, workspace_id = ws, number = i,
-      label = row.label, focused = row.focused, pane_count = 1, agent_status = row.agent_status }
+  for _, tab in ipairs(pages) do
+    local page_rows = tab_rows[tab]
+    local active
+    for _, row in ipairs(page_rows) do
+      if tab == current_tab and row.neordr.buf == current_buf then active = row; break end
+    end
+    if not active then
+      for _, row in ipairs(page_rows) do
+        if row.pane_id == M.last_terminal[tab_id(tab)] then active = row; break end
+      end
+    end
+    active = active or page_rows[1]
+    for _, row in ipairs(page_rows) do
+      row.focused = tab == current_tab and row == active
+      panes[#panes + 1] = row
+    end
+    local number = page_number[tab]
+    local label = tabpage_label(tab, number)
+    local status = 'unknown'
+    for _, row in ipairs(page_rows) do
+      if row.agent_status == 'working' or row.agent_status == 'blocked' then status = row.agent_status; break end
+      if row.agent_status == 'done' then status = 'done' end
+    end
+    tabs[#tabs + 1] = { tab_id = tab_id(tab), workspace_id = ws, number = number,
+      label = label, focused = tab == current_tab, pane_count = #page_rows, agent_status = status }
+    local layout = pane_layout(tab, page_rows)
+    if layout then layouts[#layouts + 1] = layout end
   end
+  local active_tab = tab_id(current_tab)
   workspaces[1] = { workspace_id = ws, number = 1,
     label = M.label or vim.fn.fnamemodify(M.cwd, ':t'), focused = true,
-    pane_count = #rows, tab_count = #rows, active_tab_id = active.tab_id, agent_status = 'unknown' }
+    pane_count = #panes, tab_count = #tabs, active_tab_id = active_tab, agent_status = 'unknown' }
   local present = {}
   for _, pane in ipairs(panes) do present[pane.pane_id] = true end
   for id in pairs(M.agent_activity) do if not present[id] then M.agent_activity[id] = nil end end
-  local layouts = array()
-  for _, pane in ipairs(panes) do layouts[#layouts + 1] = pane_layout(pane) end
   M.last_snapshot = { panes = panes, tabs = tabs, workspaces = workspaces, layouts = layouts }
   return M.last_snapshot
 end
@@ -218,6 +295,7 @@ local function focus(pane)
   api.nvim_set_current_tabpage(pane.neordr.tabpage)
   local buf = pane.neordr.buf
   if not buf then return end
+  M.last_terminal[tab_id(pane.neordr.tabpage)] = pane.pane_id
   if M.focus_terminal and M.focus_terminal(buf) then return end
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if api.nvim_win_get_tabpage(win) == pane.neordr.tabpage then
@@ -228,6 +306,46 @@ local function focus(pane)
   vim.cmd('botright split')
   api.nvim_win_set_buf(0, buf)
   api.nvim_win_set_height(0, math.min(14, math.max(3, math.floor(vim.o.lines / 3))))
+end
+
+local resume_terminal
+local function find_tab(target)
+  if type(target) ~= 'string' then fail('invalid_params', 'tab_id is required') end
+  local snapshot = M.snapshot()
+  for _, page in ipairs(api.nvim_list_tabpages()) do
+    local id = tab_id(page)
+    if id == target then return page end
+    -- Accept IDs used by older Neordr builds, where each terminal had its own
+    -- synthetic tab ID derived from the pane ID.
+    for _, pane in ipairs(snapshot.panes) do
+      if pane.tab_id == id and (pane.pane_id == target or pane.pane_id .. ':tab' == target) then return page end
+    end
+  end
+  fail('not_found', 'No live tab matches this target')
+end
+
+local function focus_tab(target)
+  M.unzoom()
+  local page = find_tab(target)
+  api.nvim_set_current_tabpage(page)
+  local current = api.nvim_get_current_buf()
+  local chosen, rows = nil, M.snapshot().panes
+  for _, pane in ipairs(rows) do
+    if pane.tab_id == tab_id(page) then
+      if pane.pane_id == target or pane.pane_id .. ':tab' == target then chosen = pane; break end
+    end
+  end
+  if not chosen then
+    for _, pane in ipairs(rows) do
+      if pane.tab_id == tab_id(page) then
+      if pane.neordr.buf == current then chosen = pane; break end
+      chosen = chosen or pane
+      end
+    end
+  end
+  if chosen and chosen.neordr.buf then focus(chosen) end
+  resume_terminal()
+  return { type = 'ok' }
 end
 
 local function find_workspace(id)
@@ -277,9 +395,12 @@ local function create(method, params)
   for _, b in ipairs(api.nvim_list_bufs()) do before[b] = true end
   local before_wins = {}
   for _, w in ipairs(api.nvim_list_wins()) do before_wins[w] = true end
+  local before_tabs = {}
+  for _, tab in ipairs(api.nvim_list_tabpages()) do before_tabs[tab] = true end
   local buf
   local ok, result = pcall(function()
     api.nvim_set_current_tabpage(parent)
+    if method == 'tab.create' then vim.cmd('tabnew') end
     if target then
       focus(target)
       local anchor = api.nvim_get_current_win()
@@ -298,7 +419,7 @@ local function create(method, params)
     elseif M.create_terminal then
       buf = M.create_terminal({ cwd = cwd, env = env, label = label })
     else
-      vim.cmd('botright new')
+      if method ~= 'tab.create' then vim.cmd('botright new') end
       buf = api.nvim_get_current_buf()
       local job = vim.fn.jobstart({ vim.o.shell }, { term = true, cwd = cwd, env = M.prepare(buf, env) })
       if job <= 0 then fail('create_failed', 'Cannot start terminal shell') end
@@ -311,6 +432,10 @@ local function create(method, params)
     if vim.fn.jobwait({ job }, 0)[1] ~= -1 then fail('create_failed', 'Terminal shell exited') end
     vim.b[buf].neordr_label = label
     vim.b[buf].osc7_dir = cwd
+    if method == 'tab.create' or method == 'neordr.initial_tab' then
+      local page = api.nvim_get_current_tabpage()
+      vim.cmd('tcd ' .. vim.fn.fnameescape(cwd))
+    end
     M.register(buf)
     M.launches[buf] = { job = job, expires = vim.uv.hrtime() + 30e9 }
     local snap = M.snapshot()
@@ -340,6 +465,9 @@ local function create(method, params)
       for _, win in ipairs(api.nvim_list_wins()) do
         if not before_wins[win] then pcall(api.nvim_win_close, win, true) end
       end
+    end
+    for _, tab in ipairs(api.nvim_list_tabpages()) do
+      if not before_tabs[tab] and #api.nvim_list_tabpages() > 1 then pcall(api.nvim_tabpage_close, tab, true) end
     end
 
   end
@@ -377,28 +505,18 @@ local function move_item(items, source, index)
   return destination
 end
 
-local function move_terminal(params)
+local function move_native_tab(params)
   if type(params.tab_id) ~= 'string' then fail('invalid_params', 'tab_id is required') end
-  local pane = find_pane(params)
-  local buffers, source = {}, nil
-  for _, row in ipairs(M.snapshot().panes) do
-    if row.workspace_id == pane.workspace_id and row.neordr.buf then
-      buffers[#buffers + 1] = row.neordr.buf
-      if row.pane_id == pane.pane_id then source = #buffers end
-    end
-  end
-  if not source then fail('not_a_terminal', 'Editor panes cannot be reordered') end
-  move_item(buffers, source, params.insert_index)
-  -- Integration callbacks order terminals in the current native tab only.
-  if M.reorder_terminals then
-    local local_buffers = {}
-    for _, buf in ipairs(buffers) do
-      if tab_of(buf) == api.nvim_get_current_tabpage() then local_buffers[#local_buffers + 1] = buf end
-    end
-    M.reorder_terminals(local_buffers)
-  end
-  M.terminal_order = buffers
-  vim.cmd.redrawstatus()
+  local pages, source = api.nvim_list_tabpages(), nil
+  local target = find_tab(params.tab_id)
+  for i, page in ipairs(pages) do if page == target then source = i; break end end
+  if not source then fail('not_found', 'No live tab matches this target') end
+  local previous = api.nvim_get_current_tabpage()
+  local destination = move_item(pages, source, params.insert_index)
+  api.nvim_set_current_tabpage(target)
+  vim.cmd('tabmove ' .. (destination - 1))
+  if api.nvim_tabpage_is_valid(previous) then api.nvim_set_current_tabpage(previous) end
+  M.snapshot()
   return { type = 'ok' }
 end
 
@@ -421,8 +539,7 @@ local function close_terminal(pane)
 end
 
 local function close(method, params)
-  local field = method == 'tab.close' and 'tab_id' or 'pane_id'
-  if type(params[field]) ~= 'string' then fail('invalid_params', field .. ' is required') end
+  if type(params.pane_id) ~= 'string' then fail('invalid_params', 'pane_id is required') end
   local previous = api.nvim_get_current_win()
   local pane = find_pane(params)
   if not pane.neordr.buf then fail('not_a_terminal', 'Editor panes cannot be closed as terminals') end
@@ -433,8 +550,31 @@ local function close(method, params)
   return { type = 'ok' }
 end
 
+local function close_tab(params)
+  local page = find_tab(params.tab_id)
+  local pages = api.nvim_list_tabpages()
+  if #pages == 1 then fail('invalid_request', 'Cannot close the last tab; close the workspace instead') end
+  local snapshot, terminals = M.snapshot(), {}
+  local id = tab_id(page)
+  for _, pane in ipairs(snapshot.panes) do
+    if pane.tab_id == id and pane.neordr.buf then terminals[#terminals + 1] = pane end
+  end
+  for _, win in ipairs(api.nvim_tabpage_list_wins(page)) do
+    local buf = api.nvim_win_get_buf(win)
+    if vim.bo[buf].buftype ~= 'terminal' and vim.bo[buf].modified then
+      fail('modified_buffer', 'Save modified buffers in this tab before closing it')
+    end
+  end
+  M.unzoom()
+  api.nvim_set_current_tabpage(page)
+  for _, pane in ipairs(terminals) do close_terminal(pane) end
+  vim.cmd('tabclose')
+  M.snapshot()
+  return { type = 'ok' }
+end
+
 -- Resume input after explicit remote focus, including plugin-managed terminals.
-local function resume_terminal()
+resume_terminal = function()
   if vim.bo.buftype ~= 'terminal' then return end
   -- A focus callback can call :startinsert while the previous terminal loop
   -- is still unwinding. Queue an unmapped mode transition before later input
@@ -536,28 +676,29 @@ local function gesture(params)
     return result
   end
   if action == 'next_tab' or action == 'previous_tab' or action == 'tab' then
-    local snap, panes, index = M.snapshot(), {}, 1
+    local snap, tabs, index = M.snapshot(), {}, 1
     local ws = workspace(api.nvim_get_current_tabpage())
-    for _, pane in ipairs(snap.panes) do
-      if pane.workspace_id == ws then
-        panes[#panes + 1] = pane
-        if pane.focused then index = #panes end
+    for _, tab in ipairs(snap.tabs) do
+      if tab.workspace_id == ws then
+        tabs[#tabs + 1] = tab
+        if tab.focused then index = #tabs end
       end
     end
     local target = action == 'tab' and params.index
-      or ((index - 1 + (action == 'next_tab' and 1 or -1)) % #panes + 1)
-    if panes[target] then focus(panes[target]) end
+      or ((index - 1 + (action == 'next_tab' and 1 or -1)) % #tabs + 1)
+    if tabs[target] then focus_tab(tabs[target].tab_id) end
   elseif action == 'next_pane' or action == 'previous_pane' then
     M.unzoom()
-    local wins, current, index = {}, api.nvim_get_current_win(), 1
-    for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-      if api.nvim_win_get_config(win).relative == '' then
-        wins[#wins + 1] = win
-        if win == current then index = #wins end
+    local page, panes, index = api.nvim_get_current_tabpage(), {}, 1
+    local snap = M.snapshot()
+    for _, pane in ipairs(snap.panes) do
+      if pane.tab_id == tab_id(page) and pane.neordr.buf then
+        panes[#panes + 1] = pane
+        if pane.neordr.buf == api.nvim_get_current_buf() then index = #panes end
       end
     end
     local delta = action == 'next_pane' and 1 or -1
-    if #wins > 0 then api.nvim_set_current_win(wins[(index - 1 + delta) % #wins + 1]) end
+    if #panes > 0 then focus(panes[(index - 1 + delta) % #panes + 1]) end
   elseif action == 'left' or action == 'right' or action == 'up' or action == 'down' then
     M.unzoom()
     vim.cmd('wincmd ' .. ({ left = 'h', right = 'l', up = 'k', down = 'j' })[action])
@@ -605,6 +746,7 @@ end
 
 local function dispatch(method, params)
   if method == 'neordr.snapshot' then return M.snapshot() end
+  if method == 'neordr.initial_tab' then return create(method, params) end
   if method == 'neordr.gesture' then return gesture(params) end
   if method == 'neordr.gesture_prepare' then return prepare_gesture(params) end
   if method == 'neordr.gesture_result' then return M.gesture_results[params.owner] or { done = false } end
@@ -614,8 +756,9 @@ local function dispatch(method, params)
     if params.insert_index ~= 0 and params.insert_index ~= 1 then fail('invalid_params', 'One workspace per editor') end
     return { type = 'ok' }
   end
-  if method == 'tab.move' then return move_terminal(params) end
-  if method == 'tab.close' or method == 'pane.close' then return close(method, params) end
+  if method == 'tab.move' then return move_native_tab(params) end
+  if method == 'tab.close' then return close_tab(params) end
+  if method == 'pane.close' then return close(method, params) end
   if method == 'workspace.rename' then
     find_workspace(params.workspace_id)
     M.label = label_param(params)
@@ -627,8 +770,15 @@ local function dispatch(method, params)
     resume_terminal()
     return { type = 'ok' }
   end
+  if method == 'tab.focus' then return focus_tab(params.tab_id) end
+  if method == 'tab.rename' then
+    local page = find_tab(params.tab_id)
+    api.nvim_tabpage_set_var(page, 'neordr_user_label', label_param(params) or '')
+    vim.cmd.redrawstatus()
+    return { type = 'ok' }
+  end
   local pane = find_pane(params)
-  if method == 'pane.rename' or method == 'tab.rename' then
+  if method == 'pane.rename' then
     if not pane.neordr.buf then fail('not_a_terminal', 'Editor panes cannot be renamed') end
     vim.b[pane.neordr.buf].neordr_label = label_param(params)
     vim.cmd.redrawstatus()
@@ -653,9 +803,13 @@ local function dispatch(method, params)
     return { type = 'ok' }
   end
   if method == 'pane.layout' then
-    return { type = 'pane_layout', layout = pane_layout(pane) }
+    local snap = M.snapshot()
+    for _, layout in ipairs(snap.layouts) do
+      if layout.tab_id == pane.tab_id then return { type = 'pane_layout', layout = layout } end
+    end
+    fail('not_found', 'No visible terminal panes in this tab')
   end
-  if method == 'pane.focus' or method == 'tab.focus' or method == 'agent.focus' then
+  if method == 'pane.focus' or method == 'agent.focus' then
     focus(pane)
     resume_terminal()
     return { type = 'ok' }
