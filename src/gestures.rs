@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     Bytes(Vec<u8>),
+    TerminalResponse(Vec<u8>),
     Action(&'static str),
     Tab(u8),
 }
@@ -16,6 +17,18 @@ pub struct Decoder {
     navigator: bool,
     paste: bool,
     since: Option<Instant>,
+    osc: Option<OscResponse>,
+    discard_next_osc: bool,
+}
+
+// Codex can emit 100,000 bytes of clipboard text before Base64 encoding.
+const MAX_OSC_RESPONSE: usize = 256 * 1024;
+// Other OSC replies retain Neovim's TUI-specific handling.
+const OSC_HEADERS: [&[u8]; 2] = [b"\x1b]4;", b"\x1b]52;"];
+
+struct OscResponse {
+    // None means the frame is being discarded through its terminator.
+    bytes: Option<Vec<u8>>,
 }
 
 impl Decoder {
@@ -26,8 +39,8 @@ impl Decoder {
     }
 
     pub fn expire(&mut self) -> Vec<Event> {
-        if self.paste {
-            return vec![]; // A slow paste must not lose a fragmented closing marker.
+        if self.paste || self.osc.is_some() || self.has_osc_prefix() {
+            return vec![];
         }
         let delay = if self.pending.first() == Some(&0x1b) {
             Duration::from_millis(150)
@@ -41,9 +54,107 @@ impl Decoder {
         }
     }
 
+    fn has_osc_prefix(&self) -> bool {
+        self.pending.starts_with(b"\x1b]")
+            && OSC_HEADERS
+                .iter()
+                .any(|header| header.starts_with(&self.pending))
+    }
+
+    pub fn switch_editor(&mut self) {
+        if !self.discard_terminal_response() {
+            *self = Self::default();
+        }
+        self.prefix = false;
+        self.navigator = false;
+    }
+
+    pub fn discard_terminal_response(&mut self) -> bool {
+        // A partial reply from the previous UI cannot belong to its replacement.
+        if let Some(osc) = self.osc.as_mut() {
+            osc.bytes = None;
+        } else if self.has_osc_prefix() {
+            self.discard_next_osc = true;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn consume_osc(&mut self, out: &mut Vec<Event>) -> bool {
+        let n = self
+            .pending
+            .iter()
+            .position(|&byte| !(b' '..=b'~').contains(&byte))
+            .unwrap_or(self.pending.len());
+        let osc = self.osc.as_mut().unwrap();
+        if let Some(bytes) = osc.bytes.as_mut() {
+            if bytes.len() + n <= MAX_OSC_RESPONSE {
+                bytes.extend_from_slice(&self.pending[..n]);
+            } else {
+                osc.bytes = None;
+            }
+        }
+        self.pending.drain(..n);
+        match self.pending.as_slice() {
+            [] | [0x1b] => false, // The ST terminator can straddle reads.
+            [0x07 | 0x9c, ..] | [0x1b, b'\\', ..] => {
+                let end = if self.pending[0] == 0x1b { 2 } else { 1 };
+                self.pending.drain(..end);
+                if let Some(bytes) = self.osc.take().unwrap().bytes {
+                    out.push(Event::TerminalResponse(bytes));
+                }
+                true
+            }
+            [0x18 | 0x1a, ..] => {
+                // CAN and SUB cancel the control string.
+                self.pending.remove(0);
+                self.osc = None;
+                true
+            }
+            [0x1b | 0x03, ..] => {
+                // A new escape or an interrupt can recover an unterminated frame.
+                self.osc = None;
+                true
+            }
+            _ => {
+                self.pending.remove(0);
+                self.osc.as_mut().unwrap().bytes = None;
+                true
+            }
+        }
+    }
+
     fn decode(&mut self, expired: bool) -> Vec<Event> {
         let mut out = vec![];
         while !self.pending.is_empty() {
+            if self.osc.is_some() {
+                if !self.consume_osc(&mut out) {
+                    break;
+                }
+                continue;
+            }
+            if !self.paste {
+                if let Some(header) = OSC_HEADERS
+                    .iter()
+                    .find(|header| self.pending.starts_with(header))
+                {
+                    self.pending.drain(..header.len());
+                    self.osc = Some(OscResponse {
+                        bytes: (!std::mem::take(&mut self.discard_next_osc))
+                            .then(|| header.to_vec()),
+                    });
+                    continue;
+                }
+                if !expired
+                    && OSC_HEADERS
+                        .iter()
+                        .any(|header| header.starts_with(&self.pending))
+                {
+                    break;
+                }
+                self.discard_next_osc = false;
+            }
             let marker: &[u8] = if self.paste {
                 b"\x1b[201~"
             } else {
@@ -162,7 +273,7 @@ impl Decoder {
                 out.push(Event::Bytes(vec![byte]));
             }
         }
-        if expired && self.prefix && self.pending.is_empty() {
+        if expired && self.prefix && self.pending.is_empty() && self.osc.is_none() {
             self.prefix = false;
             out.push(Event::Bytes(vec![2]));
         }
@@ -184,6 +295,85 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn osc_replies_survive_fragmentation_and_input_expiry() {
+        let palette = b"\x1b]4;36;rgb:0000/afaf/8787";
+        let clipboard = b"\x1b]52;c;aGVsbG8=";
+        for (body, terminator) in [
+            (palette.as_slice(), b"\x1b\\".as_slice()),
+            (clipboard, b"\x07"),
+        ] {
+            let wire = [body, terminator, b"key"].concat();
+            for split in 0..=wire.len() {
+                let mut decoder = Decoder::default();
+                let mut events = decoder.feed(&wire[..split]);
+                // A lone Escape is still ambiguous. An OSC introducer or
+                // recognized frame remains buffered across input expiry.
+                if split >= 2 && split < body.len() + terminator.len() {
+                    decoder.since = Some(Instant::now() - Duration::from_secs(2));
+                    events.extend(decoder.expire());
+                }
+                events.extend(decoder.feed(&wire[split..]));
+                let Event::TerminalResponse(response) = events.remove(0) else {
+                    panic!("expected separate terminal response at split {split}");
+                };
+                assert_eq!(response, body);
+                let rest: Vec<_> = events
+                    .into_iter()
+                    .flat_map(|event| match event {
+                        Event::Bytes(bytes) => bytes,
+                        _ => panic!("unexpected event"),
+                    })
+                    .collect();
+                assert_eq!(rest, b"key");
+            }
+        }
+    }
+
+    #[test]
+    fn osc_replies_keep_gestures_and_paste_state() {
+        let response = b"\x1b]4;36;rgb:f/f/f";
+        let mut decoder = Decoder::default();
+        assert_eq!(decoder.feed(b"\x02n"), vec![Event::Action("next_tab")]);
+        let paste = [b"\x1b[200~".as_slice(), response, b"\x07\x1b[201~"].concat();
+        assert_eq!(decoder.feed(&paste), vec![Event::Bytes(paste)]);
+        let stream = [b"\x02".as_slice(), response, b"\x07n"].concat();
+        assert_eq!(
+            decoder.feed(&stream),
+            vec![
+                Event::TerminalResponse(response.to_vec()),
+                Event::Action("next_tab")
+            ]
+        );
+        assert_eq!(
+            decoder.feed(b"\x1b]11;rgb:0/0/0\x07"),
+            vec![Event::Bytes(b"\x1b]11;rgb:0/0/0\x07".to_vec())]
+        );
+    }
+
+    #[test]
+    fn oversized_and_old_editor_replies_do_not_become_input() {
+        let mut decoder = Decoder::default();
+        assert!(decoder.feed(b"\x1b]52;c;").is_empty());
+        for _ in 0..=MAX_OSC_RESPONSE / 16384 {
+            assert!(decoder.feed(&[b'A'; 16384]).is_empty());
+        }
+        assert_eq!(
+            decoder.feed(b"\x1b\\after"),
+            vec![Event::Bytes(b"after".to_vec())]
+        );
+        for prefix in [b"\x1b]".as_slice(), b"\x1b]52;c;data\x1b"] {
+            assert!(decoder.feed(prefix).is_empty());
+            decoder.switch_editor();
+            let suffix = if prefix.len() == 2 {
+                b"52;c;data\x07next".as_slice()
+            } else {
+                b"\\next"
+            };
+            assert_eq!(decoder.feed(suffix), vec![Event::Bytes(b"next".to_vec())]);
+        }
+    }
 
     #[test]
     fn gestures_survive_every_read_boundary() {

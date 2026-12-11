@@ -31,6 +31,22 @@ pub fn read_lua(socket: &Path, code: &str, args: Vec<Value>) -> Result<Value> {
     lua_rpc(socket, "nvim__exec_lua_fast", code, args)
 }
 
+pub(crate) fn terminal_response(socket: &Path, response: Vec<u8>) -> Result<()> {
+    let response = String::from_utf8(response).context("invalid terminal response")?;
+    let mut stream =
+        UnixStream::connect(socket).context("connect to Neovim for terminal response")?;
+    stream.set_write_timeout(Some(Duration::from_millis(500)))?;
+    let message = Value::Array(vec![
+        2.into(),
+        "nvim_ui_term_event".into(),
+        Value::Array(vec!["termresponse".into(), response.into()]),
+    ]);
+    let mut bytes = Vec::new();
+    rmpv::encode::write_value(&mut bytes, &message)?;
+    stream.write_all(&bytes)?;
+    Ok(())
+}
+
 /// UI attachment itself is deferred. A hit-enter acknowledgement can therefore
 /// strand a new remote UI before it has a screen or an input path.
 /// Recover only while attaching, never during discovery or ordinary polling.

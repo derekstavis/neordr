@@ -442,9 +442,10 @@ fn run_connected(
     follow_selection: bool,
     connection: &Connection,
 ) -> Result<i32> {
+    let mut decoder = Decoder::default();
     loop {
         let mut ui = Ui::start(config, &name, follow_selection)?;
-        let mut decoder = Decoder::default();
+        decoder.switch_editor();
         let mut next_check = Instant::now();
         let mut size = dimensions()?;
         loop {
@@ -550,6 +551,7 @@ fn run_connected(
             } else {
                 decoder.expire()
             };
+            let mut switched_editor = false;
             for event in events {
                 let result = match event {
                     Event::Bytes(bytes) => {
@@ -558,6 +560,12 @@ fn run_connected(
                             &bytes,
                             Some(ui.master.as_raw_fd()),
                         )?;
+                        continue;
+                    }
+                    Event::TerminalResponse(bytes) => {
+                        if !switched_editor {
+                            crate::nvim::terminal_response(&ui.instance.socket, bytes)?;
+                        }
                         continue;
                     }
                     Event::Action("detach") => {
@@ -589,6 +597,8 @@ fn run_connected(
                         name = selected.to_owned();
                         drop(ui);
                         ui = Ui::start(config, &name, follow_selection)?;
+                        decoder.discard_terminal_response();
+                        switched_editor = true;
                     }
                 }
             }
