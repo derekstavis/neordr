@@ -176,6 +176,9 @@ impl Command {
                     Some(&p.pane_id)
                 }
                 Method::PaneLayout(p) => p.pane_id.as_deref(),
+                Method::PaneMove(p) => Some(&p.pane_id),
+                Method::PaneNeighbor(p) => p.pane_id.as_deref(),
+                Method::PaneFocusDirection(p) => p.pane_id.as_deref(),
                 Method::PaneProcessInfo(p) => p.pane_id.as_deref(),
                 Method::PaneRename(p) => Some(&p.pane_id),
                 Method::PaneRead(p) => Some(&p.pane_id),
@@ -194,10 +197,12 @@ impl Command {
                 Method::WorkspaceFocus(_)
                 | Method::TabFocus(_)
                 | Method::PaneFocus(_)
+                | Method::PaneFocusDirection(_)
                 | Method::AgentFocus(_),
             ) => true,
             Self::Herdr(Method::WorkspaceCreate(p)) => p.focus,
             Self::Herdr(Method::TabCreate(p)) => p.focus,
+            Self::Herdr(Method::PaneMove(p)) => p.focus,
             _ => false,
         }
     }

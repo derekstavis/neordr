@@ -93,7 +93,7 @@ pub fn initialize(instance: &Instance, session: &str) -> Result<()> {
     // deferred mutation and can time out before the bridge opens its endpoint.
     if nvim::read_lua(
         &instance.socket,
-        "local p=package.loaded['neordr.backend']; return p ~= nil and p.activity_version == 4 and p.session == ...",
+        "local p=package.loaded['neordr.backend']; return p ~= nil and p.activity_version == 6 and p.session == ...",
         vec![session.into()],
     )?
     .as_bool()
@@ -103,7 +103,7 @@ pub fn initialize(instance: &Instance, session: &str) -> Result<()> {
     }
     nvim::exec_lua(
         &instance.socket,
-        "local code,session=...; local key='neordr.backend'; if not package.loaded[key] or package.loaded[key].activity_version ~= 4 then package.loaded[key]=assert(loadstring(code))() end; return package.loaded[key].configure(session)",
+        "local code,session=...; local key='neordr.backend'; if not package.loaded[key] or package.loaded[key].activity_version ~= 6 then package.loaded[key]=assert(loadstring(code))() end; return package.loaded[key].configure(session)",
         vec![
             include_str!("../lua/neordr/backend.lua").into(),
             session.into(),
@@ -325,6 +325,8 @@ pub fn dispatch(instance: &Instance, command: &Command) -> Result<ResponseResult
             Method::WorkspaceFocus(_)
             | Method::TabFocus(_)
             | Method::PaneFocus(_)
+            | Method::PaneFocusDirection(_)
+            | Method::PaneMove(_)
             | Method::AgentFocus(_)
             | Method::WorkspaceCreate(_)
             | Method::TabCreate(_)
@@ -337,7 +339,7 @@ pub fn dispatch(instance: &Instance, command: &Command) -> Result<ResponseResult
             | Method::PaneClose(_)
             | Method::WorkspaceMove(_)
             | Method::TabMove(_) => return lua(instance, method, false),
-            Method::PaneLayout(_) => return lua(instance, method, true),
+            Method::PaneLayout(_) | Method::PaneNeighbor(_) => return lua(instance, method, true),
             Method::PaneSendText(p) => return internal(instance, &Internal::Send(p.clone())),
             Method::PaneSendKeys(p) => {
                 return internal(

@@ -24,6 +24,7 @@ pub mod selection;
 pub mod server;
 pub mod service;
 pub mod session;
+mod worktrees;
 
 pub mod control;
 pub mod doctor;

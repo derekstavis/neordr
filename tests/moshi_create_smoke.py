@@ -6,7 +6,7 @@ from pathlib import Path
 import socket
 import subprocess
 import tempfile
-from moshi_smoke import BIN, HOOK, eventually, http, lua, rpc
+from moshi_smoke import BIN, HOOK, configure_hook, eventually, http, lua, rpc
 
 
 def main():
@@ -57,8 +57,7 @@ def main():
             eventually(lambda: endpoint.exists() and rpc(endpoint, 'ping'))
             start([str(BIN), 'router'], 'router')
             eventually(lambda: router.exists() and rpc(router, 'ping'))
-            for setting in ['always-on-discovery', 'usage-collection']:
-                subprocess.run([HOOK, 'set', setting, 'off'], env=env, check=True, capture_output=True)
+            configure_hook(env)
             start([HOOK, 'serve', '--gateway-listen', f'127.0.0.1:{port}'], 'moshi')
             eventually(lambda: http(port, '/v1/version')[0] == 200)
             for mux in ['herdr', 'herdr:default']:

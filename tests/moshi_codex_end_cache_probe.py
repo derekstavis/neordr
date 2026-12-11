@@ -14,7 +14,7 @@ import tempfile
 import time
 import uuid
 
-from moshi_smoke import BIN, HOOK, eventually, http, lua, rpc
+from moshi_smoke import BIN, HOOK, configure_hook, eventually, http, lua, rpc
 
 
 def session_ids(port):
@@ -52,9 +52,7 @@ def main():
         for key in ["TMUX", "TMUX_PANE", "ZELLIJ", "HERDR_ENV", "HERDR_SESSION",
                     "HERDR_PANE_ID", "HERDR_CONFIG_PATH", "NVIM"]:
             env.pop(key, None)
-        for setting in ["always-on-discovery", "usage-collection"]:
-            subprocess.run([HOOK, "set", setting, "off"], env=env, check=True,
-                           capture_output=True, timeout=10)
+        configure_hook(env)
         address = root / "nvim.sock"
         endpoint = root / "config/herdr/sessions/smoke/herdr.sock"
         with socket.socket() as reserve:

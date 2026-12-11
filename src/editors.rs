@@ -211,6 +211,15 @@ pub fn create(
     params: &WorkspaceCreateParams,
     source: Option<&nvim::Instance>,
 ) -> Result<api::Reply> {
+    create_with_worktree(config, params, source, None)
+}
+
+pub(crate) fn create_with_worktree(
+    config: &Path,
+    params: &WorkspaceCreateParams,
+    source: Option<&nvim::Instance>,
+    worktree: Option<&WorkspaceWorktreeInfo>,
+) -> Result<api::Reply> {
     let cwd = params
         .cwd
         .as_ref()
@@ -300,6 +309,9 @@ pub fn create(
                 vec![label.as_str().into()],
             )?;
         }
+        if let Some(worktree) = worktree {
+            set_worktree(&instance, worktree)?;
+        }
         // A fresh workspace starts with a shell, like Herdr; the editor remains
         // available alongside it and retains its normal configured layout.
         let ResponseResult::TabCreated { tab, root_pane } = backend::create_initial_tab(
@@ -344,6 +356,25 @@ pub fn create(
         });
     }
     result
+}
+
+pub(crate) fn set_worktree(
+    instance: &nvim::Instance,
+    worktree: &WorkspaceWorktreeInfo,
+) -> Result<()> {
+    nvim::exec_lua(
+        &instance.socket,
+        "local generation, metadata = ...; assert(vim.g.neordr_generation == generation, 'Workspace changed'); require('neordr.backend').worktree = vim.json.decode(metadata); return true",
+        vec![
+            instance
+                .generation
+                .as_deref()
+                .context("missing generation")?
+                .into(),
+            serde_json::to_string(worktree)?.into(),
+        ],
+    )?;
+    Ok(())
 }
 
 pub fn close(instance: &nvim::Instance, id: &str) -> Result<api::Reply> {

@@ -14,7 +14,7 @@ import tempfile
 import time
 import uuid
 
-from moshi_smoke import BIN, HOOK, eventually, http, lua, rpc
+from moshi_smoke import BIN, HOOK, configure_hook, eventually, http, lua, rpc
 
 
 FIXTURE = r'''
@@ -78,8 +78,7 @@ class Rig:
         self.processes.append((process, log))
 
     def setup(self):
-        for setting in ['always-on-discovery', 'usage-collection']:
-            subprocess.run([HOOK, 'set', setting, 'off'], env=self.env, check=True, capture_output=True, timeout=10)
+        configure_hook(self.env)
         self.start(['nvim', '--headless', '-u', 'NONE', '-i', 'NONE', '--listen', str(self.address)], 'nvim')
         eventually(lambda: self.address.exists())
         self.start([str(BIN), '--session', 'approval', 'serve', '--nvim', str(self.address)], 'neordr')

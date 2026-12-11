@@ -51,6 +51,11 @@ pub fn dispatch(config: &Path, request: &Request) -> Value {
 }
 
 pub fn execute(config: &Path, request: &api::Request) -> Result<api::Reply> {
+    if let ApiCommand::Herdr(method) = &request.command
+        && let Some(result) = crate::worktrees::dispatch(config, None, method)
+    {
+        return result;
+    }
     if let ApiCommand::Herdr(Method::Ping(_)) = &request.command {
         return Ok(api::Reply {
             result: ResponseResult::Pong {
@@ -151,19 +156,29 @@ pub fn execute(config: &Path, request: &api::Request) -> Result<api::Reply> {
             }
         }
         let reply = protocol::call_typed(&socket, request)?;
-        if request.command.remembers_selection() {
+        if request.command.remembers_selection()
+            && !matches!(&reply.result, ResponseResult::PaneFocusDirection { focus } if !focus.changed)
+        {
             crate::selection::remember(config, name)?;
         }
         return Ok(reply);
     }
-    if matches!(&request.command, ApiCommand::Herdr(Method::TabCreate(_))) {
+    if matches!(
+        &request.command,
+        ApiCommand::Herdr(
+            Method::TabCreate(_)
+                | Method::PaneLayout(_)
+                | Method::PaneNeighbor(_)
+                | Method::PaneFocusDirection(_)
+        )
+    ) {
         let name = if let Some(name) = crate::selection::current(config)? {
             name
         } else {
             let sessions = session::bridges(config)?;
             ensure!(
                 sessions.len() == 1,
-                "select a Neovim workspace in Moshi before creating a terminal"
+                "select a Neovim workspace in Moshi before using a workspace-relative action"
             );
             sessions[0].name.clone()
         };

@@ -106,11 +106,35 @@ def main():
             rpc(endpoint, 'tab.focus', {'pane_id': split['pane_id']})
             assert evaluate('return vim.api.nvim_get_current_buf()') == str(pane_rows[split['pane_id']]['neordr']['buf']), (split, pane_rows[split['pane_id']], evaluate("return vim.json.encode(require('neordr.backend').snapshot())"))
 
+            left, right = first_pane['pane_id'], split['pane_id']
+            neighbor = rpc(router, 'pane.neighbor', {'pane_id': left, 'direction': 'right'})['neighbor']
+            assert neighbor['neighbor_pane_id'] == right, neighbor
+            assert {p['pane_id'] for p in neighbor['layout']['panes']} == {left, right}, neighbor
+            focused = rpc(router, 'pane.focus_direction', {'pane_id': right, 'direction': 'left'})['focus']
+            assert focused['changed'] and focused['focused_pane_id'] == left, focused
+            assert not rpc(router, 'pane.focus_direction', {'pane_id': left, 'direction': 'left'})['focus']['changed']
+            moved = rpc(router, 'pane.move', {'pane_id': right, 'destination': {
+                'type': 'tab', 'tab_id': second_tab['tab_id'], 'split': 'right'}})['move_result']
+            assert moved['changed'] and moved['pane']['pane_id'] == right, moved
+            assert moved['pane']['tab_id'] == second_tab['tab_id'], moved
+            new_tab = rpc(router, 'pane.move', {'pane_id': right, 'destination': {
+                'type': 'new_tab', 'workspace_id': workspace, 'label': 'Moved terminal'}})['move_result']
+            assert new_tab['created_tab']['label'] == 'Moved terminal', new_tab
+            returned = rpc(router, 'pane.move', {'pane_id': right, 'destination': {
+                'type': 'tab', 'tab_id': first_tab['tab_id'], 'split': 'right'}, 'focus': True})['move_result']
+            assert returned['pane']['tab_id'] == first_tab['tab_id'], returned
+            assert returned['closed_tab_id'] == new_tab['pane']['tab_id'], returned
+            current = json.loads(evaluate("return vim.json.encode(require('neordr.backend').snapshot())"))
+            survivor = next(p for p in current['panes'] if p['pane_id'] == right)
+            assert survivor['neordr']['shell_pid'] == pane_rows[right]['neordr']['shell_pid'], survivor
+
             rpc(endpoint, 'tab.rename', {'tab_id': first_tab['tab_id'], 'label': 'Renamed tab'})
             assert next(tab for tab in rpc(endpoint, 'tab.list')['tabs']
                         if tab['tab_id'] == first_tab['tab_id'])['label'] == 'Renamed tab'
             rpc(endpoint, 'tab.move', {'tab_id': second_tab['tab_id'], 'insert_index': 0})
             assert rpc(endpoint, 'tab.list')['tabs'][0]['tab_id'] == second_tab['tab_id']
+            rpc(endpoint, 'tab.move', {'tab_id': second_tab['tab_id'], 'insert_index': len(tabs)})
+            assert rpc(endpoint, 'tab.list')['tabs'][-1]['tab_id'] == second_tab['tab_id']
 
             old_router = rpc(router, 'ping')['pid']
             old_bridge = rpc(endpoint, 'ping')['pid']
@@ -123,7 +147,7 @@ def main():
             eventually(lambda: rpc(router, 'ping')['pid'] != old_router)
             eventually(lambda: rpc(endpoint, 'ping')['pid'] != old_bridge)
             assert rpc(endpoint, 'ping')['neordr']['pid'] == editor_pid
-            assert evaluate("return require('neordr.backend').activity_version") == '4'
+            assert evaluate("return require('neordr.backend').activity_version") == '6'
             after = json.loads(evaluate("return vim.json.encode(require('neordr.backend').snapshot())"))
             assert {tab['tab_id'] for tab in after['tabs']} == {tab['tab_id'] for tab in tabs}
             assert {pane['pane_id'] for pane in after['panes']} == {pane['pane_id'] for pane in snapshot['panes']}

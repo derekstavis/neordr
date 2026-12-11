@@ -217,6 +217,15 @@ pub fn execute(request: &crate::api::Request, initial: &Instance) -> crate::api:
                 },
             });
         }
+        if let Command::Herdr(
+            method
+            @ (Method::WorktreeList(_) | Method::WorktreeOpen(_) | Method::WorktreeCreate(_)),
+        ) = &request.command
+            && let Some(result) =
+                crate::worktrees::dispatch(&crate::session::config_root()?, Some(initial), method)
+        {
+            return result;
+        }
         if let Command::Herdr(Method::WorkspaceCreate(params)) = &request.command {
             return crate::editors::create(&crate::session::config_root()?, params, Some(initial));
         }

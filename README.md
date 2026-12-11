@@ -138,11 +138,11 @@ connection detaches only that remote UI.
 
 | Area | Current behavior |
 | --- | --- |
-| Moshi | Discovery, Term view, Claude/Codex Chat View, terminal management, and local approval flows. Synthetic compatibility tests passed with hook 0.4.47, including its control-mode transport. |
+| Moshi | Discovery, Term view, Claude/Codex Chat View, terminal management, local approval flows, and Git worktree listing, opening, and creation. [Coverage and gaps](docs/audits/2026-12-10-moshi-herdr-update.md). |
 | Herdr interactive UI | The default session groups editor workspaces; full editor rendering, terminal selection, creation, input, resizing, and detach. [Compatibility details](docs/herdr-interface.md). |
 | Multiple clients | All clients share Neovim's focus and layout. The smallest attached UI constrains the editor size. |
 | Agent status | Foreground Claude/Codex detection with activity inferred from observed terminal screens and titles; unrecognized states remain `unknown` or retain the last known state. |
-| Capture | Visible and bounded recent terminal text. Exact soft-wrap reconstruction and ANSI capture are unavailable. |
+| Capture | Visible and bounded recent terminal text. ANSI capture preserves rendered colors and styles for verifiable on-screen rows. Hidden or off-screen rows fall back to text. Exact soft-wrap reconstruction is unavailable. |
 | Herdr features | Supported operations are a subset. Terminal panes group by Neovim tabpage; editor file windows, plugins, and direct binary terminal control/observation are not exposed as Herdr panes. Moshi uses the supported JSON-lines CLI adapter. |
 | Platforms | macOS and Linux targets; no Windows support. Published build and test results are recorded in CI. |
 
@@ -150,10 +150,11 @@ Session and pane identities include the owning editor's generation. Stale
 targets fail instead of silently selecting another terminal. The default Moshi
 router also rejects Chat View input after a supported agent exits.
 
-With moshi-hook 0.4.47, simultaneous submissions of the same approval can
-deliver the answer more than once. Avoid answering the same approval from
-multiple clients at once. A previously observed Moshi question card could also
-remain on “Submitting” after Codex received the answer; see the
+Moshi-hook 0.4.47 could deliver the same approval answer more than once.
+With 0.4.78, Neordr's local test confirmed single delivery across 12 rounds of
+three simultaneous submissions. A previously observed Moshi question card could
+also remain on “Submitting” after Codex received the answer. Native-client card
+completion was not part of this check. See the
 [approval investigation](docs/audits/2026-10-16-codex-approval-completion.md).
 
 See [operating notes](docs/local-setup.md) for shortcuts, socket ownership,

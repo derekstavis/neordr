@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 from approval_smoke import Rig, FIXTURE
-from moshi_smoke import BIN, HOOK, eventually, http, lua, rpc
+from moshi_smoke import BIN, HOOK, configure_hook, eventually, http, lua, rpc
 
 
 class ActivityRig(Rig):
@@ -20,8 +20,7 @@ class ActivityRig(Rig):
         self.start([str(BIN), 'router'], 'router')
         eventually(lambda: (self.root / 'config/herdr/herdr.sock').exists())
         if moshi:
-            for setting in ['always-on-discovery', 'usage-collection']:
-                subprocess.run([HOOK, 'set', setting, 'off'], env=self.env, check=True, capture_output=True)
+            configure_hook(self.env)
             self.start([HOOK, 'serve', '--gateway-listen', f'127.0.0.1:{self.port}'], 'moshi')
             eventually(lambda: http(self.port, '/v1/version')[0] == 200)
 

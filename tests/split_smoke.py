@@ -7,7 +7,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
-from moshi_smoke import BIN, HOOK, eventually, http, lua, rpc
+from moshi_smoke import BIN, HOOK, configure_hook, eventually, http, lua, rpc
 
 
 def main():
@@ -130,8 +130,7 @@ def main():
             with_moshi = os.environ.get('NEORDR_SKIP_MOSHI') != '1'
             if with_moshi:
                 # Real Moshi HTTP request and response decoding, default and named sockets.
-                for setting in ['always-on-discovery','usage-collection']:
-                    subprocess.run([HOOK,'set',setting,'off'],env=env,check=True,capture_output=True)
+                configure_hook(env)
                 with socket.socket() as s: s.bind(('127.0.0.1',0)); port=s.getsockname()[1]
                 start([HOOK,'serve','--gateway-listen',f'127.0.0.1:{port}'])
                 eventually(lambda:http(port,'/v1/version')[0]==200)

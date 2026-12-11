@@ -1,6 +1,6 @@
 local M = type(package.loaded['neordr.backend']) == 'table' and package.loaded['neordr.backend']
   or { session = nil, next_pane = 0 }
-M.activity_version = 4
+M.activity_version = 6
 M.tab_label_mode = M.tab_label_mode or 'cwd'
 M.agent_activity = M.agent_activity or {}
 M.activity_clock = M.activity_clock or 0
@@ -102,14 +102,17 @@ function M.prepare(buf, env)
   return result
 end
 
-local function pane_layout(tab, rows)
+local function pane_layout(tab, rows, only_visible)
   local visible, focused = array(), nil
   local left, top, right, bottom
   for _, pane in ipairs(rows) do
     local win = -1
     if pane.neordr.buf then
       for _, candidate in ipairs(api.nvim_tabpage_list_wins(tab)) do
-        if api.nvim_win_get_buf(candidate) == pane.neordr.buf then win = candidate; break end
+        if api.nvim_win_get_buf(candidate) == pane.neordr.buf and api.nvim_win_get_config(candidate).relative == '' then
+          win = candidate
+          if candidate == api.nvim_get_current_win() then break end
+        end
       end
     end
     local rect
@@ -117,18 +120,20 @@ local function pane_layout(tab, rows)
       local pos = api.nvim_win_get_position(win)
       rect = { x = pos[2], y = pos[1], width = api.nvim_win_get_width(win), height = api.nvim_win_get_height(win) }
       M.pane_rects[pane.pane_id] = rect
-    elseif pane.neordr.buf then
+    elseif pane.neordr.buf and not only_visible then
       rect = M.pane_rects[pane.pane_id] or { x = 0, y = 1, width = vim.o.columns,
         height = math.max(1, vim.o.lines - vim.o.cmdheight - 1) }
-    else
+    elseif not pane.neordr.buf then
       rect = { x = 0, y = 1, width = vim.o.columns,
         height = math.max(1, vim.o.lines - vim.o.cmdheight - 1) }
     end
-    visible[#visible + 1] = { pane_id = pane.pane_id, focused = pane.focused, rect = rect }
-    left, top = math.min(left or rect.x, rect.x), math.min(top or rect.y, rect.y)
-    right, bottom = math.max(right or rect.x + rect.width, rect.x + rect.width),
-      math.max(bottom or rect.y + rect.height, rect.y + rect.height)
-    if pane.focused then focused = pane.pane_id end
+    if rect then
+      visible[#visible + 1] = { pane_id = pane.pane_id, focused = pane.focused, rect = rect }
+      left, top = math.min(left or rect.x, rect.x), math.min(top or rect.y, rect.y)
+      right, bottom = math.max(right or rect.x + rect.width, rect.x + rect.width),
+        math.max(bottom or rect.y + rect.height, rect.y + rect.height)
+      if pane.focused then focused = pane.pane_id end
+    end
   end
   if #visible == 0 then return nil end
   local area = { x = left, y = top, width = right - left, height = bottom - top }
@@ -138,6 +143,43 @@ local function pane_layout(tab, rows)
     focused_pane_id = focused or visible[1].pane_id, panes = visible, splits = array() }
 end
 
+local directions = { left = true, right = true, up = true, down = true }
+
+local function directional_layout(pane)
+  local rows = {}
+  for _, row in ipairs(M.snapshot().panes) do
+    if row.tab_id == pane.tab_id then rows[#rows + 1] = row end
+  end
+  return pane_layout(pane.neordr.tabpage, rows, true)
+end
+
+local function directional_neighbor(layout, source, direction)
+  local rect
+  for _, row in ipairs(layout.panes) do
+    if row.pane_id == source then rect = row.rect; break end
+  end
+  if not rect then return nil end
+  local vertical = direction == 'up' or direction == 'down'
+  local axis, extent = vertical and 'y' or 'x', vertical and 'height' or 'width'
+  local cross, spread = vertical and 'x' or 'y', vertical and 'width' or 'height'
+  local negative = direction == 'up' or direction == 'left'
+  local best, best_gap, best_center
+  for _, row in ipairs(layout.panes) do
+    local candidate = row.rect
+    if row.pane_id ~= source then
+      local gap = negative and rect[axis] - (candidate[axis] + candidate[extent])
+        or candidate[axis] - (rect[axis] + rect[extent])
+      local overlap = math.min(rect[cross] + rect[spread], candidate[cross] + candidate[spread])
+        - math.max(rect[cross], candidate[cross])
+      local center = math.abs(2 * (rect[cross] - candidate[cross]) + rect[spread] - candidate[spread])
+      if gap >= 0 and overlap > 0 and (not best or gap < best_gap or (gap == best_gap and center < best_center)) then
+        best, best_gap, best_center = row.pane_id, gap, center
+      end
+    end
+  end
+  return best
+end
+
 local function activity_screen(buf)
   local text = table.concat(api.nvim_buf_get_lines(buf, math.max(0, api.nvim_buf_line_count(buf) - 80), -1, false), '\n')
   if #text <= 65536 then return text end
@@ -145,6 +187,107 @@ local function activity_screen(buf)
   -- The JSON boundary requires valid UTF-8 even when the byte cap cuts a glyph.
   while text:byte(start) and text:byte(start) >= 128 and text:byte(start) < 192 do start = start + 1 end
   return text:sub(start)
+end
+
+local sgr_reset = '\27[0m'
+local sgr_flags = { { 'bold', 1 }, { 'dim', 2 }, { 'italic', 3 }, { 'blink', 5 },
+  { 'strikethrough', 9 }, { 'overline', 53 } }
+
+local function sgr(attrs)
+  local codes = {}
+  for _, entry in ipairs(sgr_flags) do
+    if attrs[entry[1]] then codes[#codes + 1] = entry[2] end
+  end
+  if attrs.reverse or attrs.standout then codes[#codes + 1] = 7 end
+  if attrs.underline or attrs.undercurl or attrs.underdouble or attrs.underdotted or attrs.underdashed then
+    codes[#codes + 1] = 4
+  end
+  local function color(prefix, rgb)
+    if type(rgb) == 'number' and rgb >= 0 and rgb <= 0xffffff then
+      codes[#codes + 1] = ('%d;2;%d;%d;%d'):format(prefix, math.floor(rgb / 65536), math.floor(rgb / 256) % 256, rgb % 256)
+    end
+  end
+  color(38, attrs.foreground)
+  color(48, attrs.background)
+  return #codes > 0 and '\27[' .. table.concat(codes, ';') .. 'm' or ''
+end
+
+local function captured_window(buf)
+  if not api.nvim__inspect_cell or api.nvim_get_mode().blocking then return nil end
+  for _, ui in ipairs(api.nvim_list_uis()) do
+    if ui.ext_multigrid then return nil end
+  end
+  local current, tab, first = api.nvim_get_current_win(), api.nvim_get_current_tabpage(), nil
+  for _, win in ipairs(api.nvim_tabpage_list_wins(tab)) do
+    if api.nvim_win_get_config(win).relative ~= '' then
+      -- The composed grid includes overlays, not the pane underneath them.
+      return nil
+    end
+    if api.nvim_win_get_buf(win) == buf then
+      first = (win == current or not first) and win or first
+    end
+  end
+  return first
+end
+
+local function ansi_capture(buf, lines, offset)
+  local win = captured_window(buf)
+  if win then vim.cmd.redraw() end
+  local output, bytes, cells, warmed = {}, 0, 0, false
+  local function read_row(line, number)
+    if not win or line == '' or cells >= 24000 then return nil end
+    local first = vim.fn.screenpos(win, number, 1)
+    local last = vim.fn.screenpos(win, number, #line)
+    if first.row < 1 or first.row > vim.o.lines or first.col < 1 or first.row ~= last.row or last.endcol < first.col
+      or last.endcol > vim.o.columns then return nil end
+    cells = cells + last.endcol - first.col + 1
+    local text, styled, active = {}, {}, ''
+    for col = first.col - 1, last.endcol - 1 do
+      local cell = api.nvim__inspect_cell(1, first.row - 1, col)
+      if type(cell[1]) ~= 'string' or type(cell[2]) ~= 'table' then return nil end
+      if not warmed and not cell[3] and next(cell[2]) then
+        -- The first inspection of a non-default attribute can enable hlstate
+        -- and invalidate Neovim's highlight IDs. Redraw before using them.
+        warmed = true
+        vim.cmd('redraw!')
+        return read_row(line, number)
+      end
+      if cell[1] ~= '' then -- wide-cell continuations have no glyph of their own
+        local style = sgr(cell[2])
+        if style ~= active then
+          if active ~= '' then styled[#styled + 1] = sgr_reset end
+          if style ~= '' then styled[#styled + 1] = style end
+          active = style
+        end
+        text[#text + 1] = cell[1]
+        styled[#styled + 1] = cell[1]
+      end
+    end
+    if table.concat(text) ~= line then return nil end
+    if active ~= '' then styled[#styled + 1] = sgr_reset end
+    return table.concat(styled)
+  end
+
+  -- Keep the tail if styling expands the JSON reply past the transport limit.
+  -- Account for JSON escaping and reserve space for the reply envelope.
+  for index = #lines, 1, -1 do
+    local line = lines[index]
+    local clean = line:gsub('[%z\1-\8\10-\31\127]', ''):gsub('\194[\128-\159]', '')
+    local styled = clean == line and read_row(line, offset + index) or nil
+    local text = styled or clean
+    local size = #vim.json.encode(text)
+    if bytes + size > 60 * 1024 then
+      text, size = clean, #vim.json.encode(clean)
+      if bytes + size > 60 * 1024 then break end
+    end
+    bytes = bytes + size
+    output[#output + 1] = text
+  end
+  for index = 1, math.floor(#output / 2) do
+    local other = #output - index + 1
+    output[index], output[other] = output[other], output[index]
+  end
+  return output, #output < #lines
 end
 
 -- Metadata only: safe in nvim__exec_lua_fast, including modal prompts.
@@ -273,7 +416,8 @@ function M.snapshot()
   local active_tab = tab_id(current_tab)
   workspaces[1] = { workspace_id = ws, number = 1,
     label = M.label or vim.fn.fnamemodify(M.cwd, ':t'), focused = true,
-    pane_count = #panes, tab_count = #tabs, active_tab_id = active_tab, agent_status = 'unknown' }
+    pane_count = #panes, tab_count = #tabs, active_tab_id = active_tab, agent_status = 'unknown',
+    worktree = M.worktree }
   local present = {}
   for _, pane in ipairs(panes) do present[pane.pane_id] = true end
   for id in pairs(M.agent_activity) do if not present[id] then M.agent_activity[id] = nil end end
@@ -494,30 +638,129 @@ local function create(method, params)
   return result
 end
 
--- Herdr indexes the insertion boundary before removing the source item.
-local function move_item(items, source, index)
-  if type(index) ~= 'number' or index % 1 ~= 0 or index < 0 or index > #items then
-    fail('invalid_params', 'insert_index must be an integer between 0 and the item count')
-  end
-  local destination = index + 1
-  if source < destination then destination = destination - 1 end
-  table.insert(items, destination, table.remove(items, source))
-  return destination
-end
-
 local function move_native_tab(params)
   if type(params.tab_id) ~= 'string' then fail('invalid_params', 'tab_id is required') end
-  local pages, source = api.nvim_list_tabpages(), nil
   local target = find_tab(params.tab_id)
-  for i, page in ipairs(pages) do if page == target then source = i; break end end
-  if not source then fail('not_found', 'No live tab matches this target') end
+  local index = params.insert_index
+  if type(index) ~= 'number' or index % 1 ~= 0 or index < 0 or index > #api.nvim_list_tabpages() then
+    fail('invalid_params', 'insert_index must be an integer between 0 and the item count')
+  end
   local previous = api.nvim_get_current_tabpage()
-  local destination = move_item(pages, source, params.insert_index)
   api.nvim_set_current_tabpage(target)
-  vim.cmd('tabmove ' .. (destination - 1))
+  -- Both APIs count the insertion boundary before removing the source tab.
+  vim.cmd('tabmove ' .. index)
   if api.nvim_tabpage_is_valid(previous) then api.nvim_set_current_tabpage(previous) end
   M.snapshot()
   return { type = 'ok' }
+end
+
+local function move_pane(source, params)
+  local destination = params.destination
+  local buffer, old_page = source.neordr.buf, source.neordr.tabpage
+  if not buffer then fail('not_a_terminal', 'Only terminal panes can move') end
+  if destination.type == 'new_workspace'
+    or (destination.workspace_id and destination.workspace_id ~= source.workspace_id)
+    or (destination.tab_id and destination.tab_id:sub(1, #M.session + 1) ~= M.session .. ':') then
+    fail('unsupported_cross_workspace', 'A live terminal cannot move between Neovim processes')
+  end
+  local before = M.snapshot()
+  local old_layout, target_page, anchor
+  for _, layout in ipairs(before.layouts) do
+    if layout.tab_id == source.tab_id then old_layout = layout end
+  end
+  local function pane_info(row)
+    local info = vim.deepcopy(row)
+    info.neordr = nil
+    return info
+  end
+  if destination.type == 'tab' then
+    target_page = find_tab(destination.tab_id)
+    if target_page == old_page then
+      return { type = 'pane_move', move_result = { changed = false, reason = 'same_tab',
+        previous_pane_id = source.pane_id, previous_workspace_id = source.workspace_id,
+        previous_tab_id = source.tab_id, pane = pane_info(source), target_layout = old_layout,
+        focused_pane_id = old_layout.focused_pane_id } }
+    end
+    if destination.target_pane_id then
+      local target = find_pane({ pane_id = destination.target_pane_id })
+      if target.neordr.tabpage ~= target_page then fail('invalid_params', 'Target pane is in a different tab') end
+      for _, win in ipairs(api.nvim_tabpage_list_wins(target_page)) do
+        if api.nvim_win_get_buf(win) == target.neordr.buf and api.nvim_win_get_config(win).relative == '' then
+          anchor = win; break
+        end
+      end
+      if not anchor then fail('not_found', 'Target terminal has no visible window') end
+    else
+      anchor = api.nvim_tabpage_get_win(target_page)
+    end
+    local ratio = destination.ratio
+    if ratio and (ratio ~= ratio or ratio <= 0 or ratio >= 1) then
+      fail('invalid_params', 'ratio must be between 0 and 1')
+    end
+  elseif destination.type == 'new_tab' then
+    label_param(destination)
+  else
+    fail('invalid_params', 'Unknown pane move destination')
+  end
+  if old_layout.zoomed or (M.zoom and target_page and api.nvim_win_is_valid(M.zoom.win)
+      and api.nvim_win_get_tabpage(M.zoom.win) == target_page) then
+    fail('pane_move_failed', 'Unzoom the pane before moving it')
+  end
+  local source_windows = vim.fn.win_findbuf(buffer)
+  if #source_windows > 1 then fail('pane_move_failed', 'Close duplicate terminal views before moving the pane') end
+  local previous = api.nvim_get_current_win()
+  local moved_win
+  local ok, err = pcall(function()
+    if destination.type == 'new_tab' then
+      vim.cmd('tab sbuffer ' .. buffer)
+      target_page, moved_win = api.nvim_get_current_tabpage(), api.nvim_get_current_win()
+      local label = label_param(destination)
+      if label then api.nvim_tabpage_set_var(target_page, 'neordr_user_label', label) end
+      if source.cwd and vim.fn.isdirectory(source.cwd) == 1 then
+        vim.cmd('tcd ' .. vim.fn.fnameescape(source.cwd))
+      end
+    else
+      local horizontal = destination.split == 'right'
+      local size = horizontal and api.nvim_win_get_width(anchor) or api.nvim_win_get_height(anchor)
+      local opts = { win = anchor, split = horizontal and 'right' or 'below' }
+      if destination.ratio then
+        opts[horizontal and 'width' or 'height'] = math.max(1, math.floor(size * (1 - destination.ratio)))
+      end
+      moved_win = api.nvim_open_win(buffer, false, opts)
+    end
+    if source_windows[1] then api.nvim_win_close(source_windows[1], false) end
+  end)
+  if not ok then
+    if moved_win and api.nvim_win_is_valid(moved_win) then pcall(api.nvim_win_close, moved_win, true) end
+    if api.nvim_win_is_valid(previous) then api.nvim_set_current_win(previous) end
+    fail('pane_move_failed', tostring(err))
+  end
+  vim.b[buffer].neordr_tabpage = target_page
+  M.last_terminal[tab_id(target_page)] = source.pane_id
+  if params.focus then
+    api.nvim_set_current_win(moved_win)
+    resume_terminal()
+  elseif api.nvim_win_is_valid(previous) then
+    api.nvim_set_current_win(previous)
+  elseif api.nvim_tabpage_is_valid(old_page) then
+    api.nvim_set_current_tabpage(old_page)
+  end
+  local after = M.snapshot()
+  local moved, target_layout, source_layout, created_tab
+  for _, pane in ipairs(after.panes) do if pane.pane_id == source.pane_id then moved = pane; break end end
+  for _, layout in ipairs(after.layouts) do
+    if layout.tab_id == moved.tab_id then target_layout = layout end
+    if layout.tab_id == source.tab_id then source_layout = layout end
+  end
+  if destination.type == 'new_tab' then
+    for _, tab in ipairs(after.tabs) do if tab.tab_id == moved.tab_id then created_tab = tab; break end end
+  end
+  return { type = 'pane_move', move_result = { changed = true,
+    previous_pane_id = source.pane_id, previous_workspace_id = source.workspace_id,
+    previous_tab_id = source.tab_id, pane = pane_info(moved), target_layout = target_layout,
+    source_layout = source_layout, created_tab = created_tab,
+    closed_tab_id = not api.nvim_tabpage_is_valid(old_page) and source.tab_id or nil,
+    focused_pane_id = target_layout.focused_pane_id } }
 end
 
 local function close_terminal(pane)
@@ -778,6 +1021,7 @@ local function dispatch(method, params)
     return { type = 'ok' }
   end
   local pane = find_pane(params)
+  if method == 'pane.move' then return move_pane(pane, params) end
   if method == 'pane.rename' then
     if not pane.neordr.buf then fail('not_a_terminal', 'Editor panes cannot be renamed') end
     vim.b[pane.neordr.buf].neordr_label = label_param(params)
@@ -809,6 +1053,25 @@ local function dispatch(method, params)
     end
     fail('not_found', 'No visible terminal panes in this tab')
   end
+  if method == 'pane.neighbor' or method == 'pane.focus_direction' then
+    if not directions[params.direction] then fail('invalid_params', 'Unknown pane direction') end
+    local layout = directional_layout(pane)
+    if not layout then fail('not_found', 'No visible terminal panes in this tab') end
+    local neighbor = directional_neighbor(layout, pane.pane_id, params.direction)
+    if method == 'pane.neighbor' then
+      return { type = 'pane_neighbor', neighbor = { pane_id = pane.pane_id, direction = params.direction,
+        neighbor_pane_id = neighbor, layout = layout } }
+    end
+    if neighbor then
+      local target = find_pane({ pane_id = neighbor })
+      focus(target)
+      resume_terminal()
+      layout = directional_layout(target) or layout
+    end
+    return { type = 'pane_focus_direction', focus = { changed = neighbor ~= nil,
+      reason = not neighbor and 'no_neighbor' or nil, source_pane_id = pane.pane_id,
+      focused_pane_id = layout.focused_pane_id, layout = layout } }
+  end
   if method == 'pane.focus' or method == 'agent.focus' then
     focus(pane)
     resume_terminal()
@@ -822,7 +1085,8 @@ local function dispatch(method, params)
     return { type = 'ok' }
   end
   if method == 'pane.read' then
-    if params.format and params.format ~= 'text' then fail('unsupported_format', 'Only text capture is supported') end
+    local format = params.format or 'text'
+    if format ~= 'text' and format ~= 'ansi' then fail('unsupported_format', 'Use text or ansi capture') end
     local source = params.source or 'visible'
     local recent = source == 'recent' or source == 'recent_unwrapped'
     if source ~= 'visible' and source ~= 'detection' and not recent then
@@ -844,9 +1108,14 @@ local function dispatch(method, params)
       local start = math.max(0, count - limit)
       lines = api.nvim_buf_get_lines(pane.neordr.buf, start, -1, false)
       truncated = recent and start > 0 or (not recent and params.lines ~= nil and rows ~= nil and params.lines < rows)
+      if format == 'ansi' then
+        local clipped
+        lines, clipped = ansi_capture(pane.neordr.buf, lines, start)
+        truncated = truncated or clipped
+      end
     end
     return { type = 'pane_read', read = { pane_id = pane.pane_id, workspace_id = pane.workspace_id,
-      tab_id = pane.tab_id, source = source, format = 'text', text = table.concat(lines, '\n'),
+      tab_id = pane.tab_id, source = source, format = format, text = table.concat(lines, '\n'),
       revision = pane.revision, truncated = truncated } }
   end
   fail('invalid_request', 'Unsupported backend method: ' .. method)

@@ -72,6 +72,19 @@ responses; the endpoint framing module contains no independent message layouts
 or numeric message-tag table. Unsupported operations still return errors. See
 [contract generation](../build_support/README.md) for build and update details.
 
+The JSON API supports Git worktree listing, opening, and creation. Open only
+accepts an existing checkout listed by Git for the selected repository. It
+reuses the Neordr workspace for that checkout if it is already open. Create can
+check out an existing branch or create a new branch. If no destination path is
+provided, Neordr places the checkout under `herdr/worktrees` in its config
+directory. Closing the workspace does not delete the checkout. The native
+Herdr endpoint does not advertise the worktree menu.
+
+`pane.neighbor` and `pane.focus_direction` use visible terminal split windows.
+`pane.move` can move a terminal to another tab within the same editor without
+restarting its job. Moving a terminal across workspaces is unsupported because
+the terminal job belongs to its original Neovim process.
+
 The socket reader handles fragmented frames with a 2 MiB frame limit and bounds
 surface dimensions and concurrent clients. Accepted sockets explicitly return to
 blocking mode: macOS inherits the nonblocking listener flag, which otherwise
@@ -107,6 +120,13 @@ Moshi continues using its existing JSON API and incremental Neovim remote-UI
 attachment; the native Herdr surface optimization does not alter that path.
 JSON control mode additionally accepts upstream `terminal.mouse` messages for
 clicks, releases, drags, and movement in zero-based editor cell coordinates.
+
+JSON `pane.read` accepts `format: "ansi"` as well as text. Neordr adds SGR
+colors and styles to rows it can match against the terminal's rendered grid.
+It keeps text without styling for hidden panes, off-screen scrollback, and
+rows it cannot verify, for example when an overlay obscures the pane. Capture
+does not attach another UI, switch tabs, or scroll the editor. Large ANSI
+responses keep the newest rows within the JSON socket's response budget.
 
 ## Validation
 

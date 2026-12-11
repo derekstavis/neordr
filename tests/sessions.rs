@@ -89,6 +89,13 @@ while True:
     if data == b'MAIN':
         os.write(1, b'\x1b[?1049l')
         continue
+    if data == b'COLORS':
+        os.write(1, ('\x1b[2J\x1b[H\x1b[1;38;2;10;20;30mStyled界é\x1b[0m plain\r\n'
+                     '\x1b[4;48;2;20;30;40munderlined\x1b[0m\r\n').encode())
+        continue
+    if data == b'COLOR_HISTORY':
+        os.write(1, b''.join(b'\x1b[31mHISTORY_%04d ' % i + b'x' * 60 + b'\x1b[0m\r\n' for i in range(1200)))
+        continue
     os.write(1, b'RECEIVED ' + data.hex().encode() + b'\r\n')
 "#,
         )
@@ -317,6 +324,92 @@ fn exited_panes_cannot_receive_input_and_stale_generation_cannot_mutate_neovim()
             .unwrap_err()
             .to_string()
             .contains("stale_instance")
+    );
+}
+
+#[test]
+fn ansi_capture_preserves_rendered_styles_and_degrades_without_focus_changes() {
+    let fixture = Fixture::new();
+    let _bridge = fixture.bridge();
+    let term = fixture.terminal("claude");
+    let router = fixture.command().arg("router").spawn().unwrap();
+    let _router = Process(router);
+    let router_socket = fixture.config.join("herdr/herdr.sock");
+    let capture = |format: &str, source: &str| {
+        let result = protocol::call(
+            &router_socket,
+            &protocol::Request {
+                id: "ansi-capture".into(),
+                method: "pane.read".into(),
+                params: json!({"pane_id":term["pane"], "source":source, "format":format}),
+            },
+        )
+        .unwrap();
+        assert_eq!(result["read"]["format"], format);
+        result["read"]["text"].as_str().unwrap().to_owned()
+    };
+    wait_for(|| router_socket.exists());
+    fixture.rpc(
+        "pane.send_text",
+        json!({"pane_id":term["pane"],"text":"COLORS"}),
+    );
+    wait_for(|| capture("text", "visible").contains("Styled界é plain"));
+    let plain = capture("text", "visible");
+    assert_eq!(
+        capture("ansi", "visible"),
+        plain,
+        "hidden pane should fall back to plain text"
+    );
+    assert_eq!(
+        nvim::exec_lua(
+            &fixture.socket,
+            "return vim.api.nvim_get_current_buf()",
+            vec![]
+        )
+        .unwrap()
+        .as_u64(),
+        term["editor"].as_u64(),
+    );
+    fixture.rpc("pane.focus", json!({"pane_id":term["pane"]}));
+    let focused_plain = capture("text", "visible");
+    let ansi = capture("ansi", "visible");
+    assert!(
+        ansi.contains("\x1b[1;38;2;10;20;30mStyled界é\x1b[0m plain"),
+        "{ansi:?}"
+    );
+    assert!(
+        ansi.contains("\x1b[4;48;2;20;30;40munderlined\x1b[0m"),
+        "{ansi:?}"
+    );
+    assert_eq!(
+        regex::Regex::new("\x1b\\[[0-9;]*m")
+            .unwrap()
+            .replace_all(&ansi, ""),
+        focused_plain
+    );
+    assert_eq!(
+        capture("text", "visible"),
+        focused_plain,
+        "ANSI capture changed the plain text"
+    );
+    assert!(capture("ansi", "recent").contains("\x1b[1;38;2;10;20;30mStyled"));
+    fixture.rpc(
+        "pane.send_text",
+        json!({"pane_id":term["pane"],"text":"COLOR_HISTORY"}),
+    );
+    wait_for(|| capture("text", "visible").contains("HISTORY_1199"));
+    let long = fixture.rpc(
+        "pane.read",
+        json!({
+            "pane_id":term["pane"], "source":"recent", "format":"ansi", "lines":2000,
+        }),
+    );
+    assert_eq!(long["read"]["truncated"], true);
+    let text = long["read"]["text"].as_str().unwrap();
+    assert!(text.contains("HISTORY_1199") && !text.contains("HISTORY_0000"));
+    assert!(
+        capture("ansi", "recent").contains("HISTORY_1199"),
+        "router could not carry bounded ANSI response"
     );
 }
 
@@ -872,7 +965,8 @@ fn create_named_terminals_preserves_editor_and_uses_literal_cwd_and_environment(
     let ws = &created["root_pane"]["workspace_id"];
     let pane = &created["root_pane"]["pane_id"];
     assert_eq!(created["type"], "tab_created");
-    assert_eq!(created["tab"]["label"], "API");
+    assert_eq!(created["tab"]["label"], cwd.to_str().unwrap());
+    assert_eq!(created["root_pane"]["label"], "API");
     assert_eq!(created["root_pane"]["cwd"], cwd.to_str().unwrap());
     assert_eq!(
         nvim::exec_lua(
@@ -917,10 +1011,14 @@ fn create_named_terminals_preserves_editor_and_uses_literal_cwd_and_environment(
         "tab.rename",
         json!({"tab_id":terminal["tab"]["tab_id"],"label":"Unit tests"}),
     );
-    assert_eq!(
-        fixture.rpc("tab.list", json!({}))["tabs"][1]["label"],
-        "Unit tests"
-    );
+    let listing = fixture.rpc("tab.list", json!({}));
+    let renamed = listing["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tab| tab["tab_id"] == terminal["tab"]["tab_id"])
+        .unwrap();
+    assert_eq!(renamed["label"], "Unit tests");
     assert_eq!(
         fixture.rpc(
             "pane.get",

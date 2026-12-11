@@ -51,6 +51,9 @@ const METHODS: &[&str] = &[
     "pane.close",
     "pane.rename",
     "pane.layout",
+    "pane.neighbor",
+    "pane.focus_direction",
+    "pane.move",
     "agent.list",
     "agent.focus",
 ];
@@ -413,6 +416,7 @@ pub fn handle(stream: UnixStream, target: Target, stop: Arc<AtomicBool>) -> Resu
                                                 | Method::PaneList(_)
                                                 | Method::AgentList(_)
                                                 | Method::PaneLayout(_)
+                                                | Method::PaneNeighbor(_)
                                         ) | api::Command::PaneList(_)
                                     ) {
                                         respond(&mut client.0, &boot, target.execute(&request))?;

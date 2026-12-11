@@ -24,6 +24,18 @@ BIN = Path(os.environ.get("NEORDR_BIN", ROOT / "target/debug/neordr")).resolve()
 HOOK = os.environ.get("MOSHI_HOOK_BIN", shutil.which("moshi-hook") or "moshi-hook")
 
 
+def configure_hook(env, hook=HOOK):
+    """Disable background work in an isolated hook config, on old and new releases."""
+    help_text = subprocess.check_output([hook, "set", "--help"], env=env, text=True, timeout=10)
+    usage = "agent-usage-collection" if "set agent-usage-collection " in help_text else "usage-collection"
+    for setting, value in [("always-on-discovery", "off"), (usage, "off"),
+                           ("auto-update", "off"), ("scan-ports", "none"),
+                           ("inline-visuals", "off")]:
+        result = subprocess.run([hook, "set", setting, value], env=env,
+                                capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, (setting, result.stdout, result.stderr)
+
+
 def eventually(fn, seconds=10):
     deadline = time.monotonic() + seconds
     last = None
@@ -224,10 +236,7 @@ def main():
                "PATH": str(root / "bin") + os.pathsep + os.environ["PATH"]}
         for key in ["TMUX", "TMUX_PANE", "ZELLIJ", "HERDR_ENV", "HERDR_SESSION", "HERDR_PANE_ID", "HERDR_CONFIG_PATH", "NVIM"]:
             env.pop(key, None)
-        for setting, value in [('always-on-discovery', 'off'), ('usage-collection', 'off'),
-                               ('auto-update', 'off'), ('scan-ports', 'none'),
-                               ('inline-visuals', 'off')]:
-            subprocess.run([hook, 'set', setting, value], env=env, check=True, capture_output=True, timeout=10)
+        configure_hook(env, hook)
         address = root / "nvim.sock"
         endpoint = root / "config/herdr/sessions/smoke/herdr.sock"
         with socket.socket() as reserve:
