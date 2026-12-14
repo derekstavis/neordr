@@ -10,11 +10,16 @@ use anyhow::{Context, Result, ensure};
 use std::{
     cell::RefCell,
     collections::VecDeque,
-    fs::File,
-    io::{self, Read},
+    fmt,
+    fs::{File, OpenOptions},
+    io::{self, Read, Write},
     os::{
         fd::{AsRawFd, FromRawFd, RawFd},
-        unix::process::CommandExt,
+        unix::{
+            fs::{MetadataExt, OpenOptionsExt},
+            net::UnixStream,
+            process::CommandExt,
+        },
     },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -22,10 +27,58 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-struct Terminal(libc::termios);
+struct AttachmentLog(Option<File>);
+
+impl AttachmentLog {
+    fn open(config: &Path) -> Self {
+        // Creating a private file opts in. Never follow redirects or wait for a
+        // FIFO when opening a diagnostic log.
+        let file = OpenOptions::new()
+            .append(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(config.join("herdr/attachment.log"))
+            .ok()
+            .filter(|file| {
+                file.metadata().is_ok_and(|meta| {
+                    meta.is_file()
+                        && meta.uid() == unsafe { libc::geteuid() }
+                        && meta.mode() & 0o077 == 0
+                })
+            });
+        Self(file)
+    }
+
+    fn event(&self, event: fmt::Arguments<'_>) {
+        if let Some(mut file) = self.0.as_ref() {
+            let time = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            let line = format!("unix_ms={time} pid={} {event}\n", std::process::id());
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+
+    fn failure(&self, stage: &str, error: &anyhow::Error) {
+        // Editor errors can include terminal content. Record only the stage
+        // and any underlying OS error.
+        let io = error.downcast_ref::<io::Error>();
+        self.event(format_args!(
+            "event=error stage={stage} io_kind={:?} errno={:?}",
+            io.map(io::Error::kind),
+            io.and_then(io::Error::raw_os_error),
+        ));
+    }
+}
+
+struct Terminal {
+    previous: libc::termios,
+    #[cfg(target_os = "macos")]
+    owns_pty: bool,
+}
 impl Terminal {
     fn raw() -> Result<Self> {
         let mut old = unsafe { std::mem::zeroed() };
@@ -41,14 +94,55 @@ impl Terminal {
             unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw) } == 0,
             "set raw terminal mode"
         );
-        Ok(Self(old))
+        Ok(Self {
+            previous: old,
+            #[cfg(target_os = "macos")]
+            owns_pty: owns_controlling_pty(),
+        })
     }
 }
 impl Drop for Terminal {
     fn drop(&mut self) {
-        unsafe {
-            libc::tcsetattr(0, libc::TCSANOW, &self.0);
+        #[cfg(target_os = "macos")]
+        if self.owns_pty {
+            // Darwin revokes the controlling PTY when its session leader exits.
+            // Keep echo disabled so a late writer cannot refill the output queue.
+            finish_pty_output();
+            return;
         }
+        unsafe {
+            libc::tcsetattr(0, libc::TCSANOW, &self.previous);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn owns_controlling_pty() -> bool {
+    let mut path = [0 as libc::c_char; 128];
+    unsafe {
+        libc::tcgetsid(0) == libc::getpid()
+            && libc::ttyname_r(0, path.as_mut_ptr(), path.len()) == 0
+            && std::ffi::CStr::from_ptr(path.as_ptr())
+                .to_bytes()
+                .starts_with(b"/dev/ttys")
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn finish_pty_output() {
+    // A Mosh parent blocked writing input cannot drain the resets or redraws
+    // already queued for it. XNU can wait for those bytes during proc_exit.
+    let deadline = Instant::now() + Duration::from_millis(100);
+    loop {
+        let mut queued: libc::c_int = 0;
+        if unsafe { libc::ioctl(0, libc::TIOCOUTQ, &mut queued) } != 0 || queued == 0 {
+            return;
+        }
+        if Instant::now() >= deadline {
+            unsafe { libc::tcflush(0, libc::TCOFLUSH) };
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -120,7 +214,7 @@ impl Connection {
         }
     }
 
-    fn closed(&self) -> bool {
+    fn close_reason(&self) -> Option<&'static str> {
         let mut fd = libc::pollfd {
             fd: 0,
             events: 0,
@@ -129,9 +223,19 @@ impl Connection {
         unsafe {
             libc::poll(&mut fd, 1, 0);
         }
-        self.stopped.load(Ordering::Relaxed)
-            || unsafe { libc::getppid() } != self.parent
-            || fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+        if self.stopped.load(Ordering::Relaxed) {
+            Some("signal")
+        } else if unsafe { libc::getppid() } != self.parent {
+            Some("parent_changed")
+        } else if fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+            Some("outer_pty_closed")
+        } else {
+            None
+        }
+    }
+
+    fn closed(&self) -> bool {
+        self.close_reason().is_some()
     }
 
     fn write(&self, fd: RawFd, mut bytes: &[u8], drain: Option<RawFd>) -> io::Result<()> {
@@ -224,11 +328,23 @@ struct Ui {
     instance: Instance,
     owner: String,
     session_config: Option<PathBuf>,
+    saw_output: bool,
+    saw_response: bool,
+    response_channel: Option<UnixStream>,
+    response_failed: bool,
 }
 impl Ui {
-    fn start(config: &Path, name: &str, follow_selection: bool) -> Result<Self> {
-        let instance = session::inspect_bridge(&session::socket_path(config, name)?)?;
-        crate::nvim::prepare_attach(&instance)?;
+    fn start(
+        config: &Path,
+        name: &str,
+        follow_selection: bool,
+        log: &AttachmentLog,
+    ) -> Result<Self> {
+        log.event(format_args!("event=ui_start workspace={name}"));
+        let instance = session::inspect_bridge(&session::socket_path(config, name)?)
+            .inspect_err(|error| log.failure("inspect_bridge", error))?;
+        crate::nvim::prepare_attach(&instance)
+            .inspect_err(|error| log.failure("prepare_attach", error))?;
         let (mut master, mut slave) = (-1, -1);
         let mut size = dimensions()?;
         ensure!(
@@ -278,13 +394,49 @@ impl Ui {
         }
         let child = command.spawn().context("start Neovim remote UI")?;
         let owner = format!("{}-{}", std::process::id(), child.id());
+        log.event(format_args!(
+            "event=ui_spawned ui_pid={} editor_pid={} rows={} cols={}",
+            child.id(),
+            instance.pid,
+            size.ws_row,
+            size.ws_col,
+        ));
         Ok(Self {
             child,
             master,
             instance,
             owner,
             session_config: follow_selection.then(|| config.to_owned()),
+            saw_output: false,
+            saw_response: false,
+            response_channel: None,
+            response_failed: false,
         })
+    }
+
+    fn terminal_response(&mut self, bytes: Vec<u8>, log: &AttachmentLog) {
+        if !self.saw_response {
+            self.saw_response = true;
+            log.event(format_args!(
+                "event=first_terminal_response ui_pid={}",
+                self.child.id(),
+            ));
+        }
+        // The UI already has its own RPC connection. Losing a reply must
+        // neither tear down that UI nor send the reply as terminal input.
+        match crate::nvim::terminal_response(
+            &self.instance.socket,
+            &mut self.response_channel,
+            bytes,
+        ) {
+            Ok(()) => self.response_failed = false,
+            Err(error) => {
+                if !self.response_failed {
+                    log.failure("terminal_response", &error);
+                    self.response_failed = true;
+                }
+            }
+        }
     }
 
     fn action(
@@ -427,13 +579,60 @@ fn remaining_editor(config: &Path, current: &str) -> Result<Option<String>> {
 }
 
 pub fn run(config: &Path, name: String, follow_selection: bool) -> Result<i32> {
+    let log = AttachmentLog::open(config);
+    let parent = unsafe { libc::getppid() };
+    log.event(format_args!(
+        "event=attach_start workspace={name} parent_pid={parent} follows_focus={follow_selection}",
+    ));
+    let started = Instant::now();
+    let result = run_terminal(config, name, follow_selection, &log);
+    match &result {
+        Ok(code) => log.event(format_args!(
+            "event=attach_exit code={code} elapsed_ms={}",
+            started.elapsed().as_millis(),
+        )),
+        Err(error) => log.failure("attach_exit", error),
+    }
+    result
+}
+
+fn run_terminal(
+    config: &Path,
+    name: String,
+    follow_selection: bool,
+    log: &AttachmentLog,
+) -> Result<i32> {
     let stopped = Arc::new(AtomicBool::new(false));
     let signal = stopped.clone();
     ctrlc::set_handler(move || signal.store(true, Ordering::Relaxed))?;
     let _terminal = Terminal::raw()?;
     let connection = Connection::new(stopped)?;
-    let result = run_connected(config, name, follow_selection, &connection);
-    if connection.closed() { Ok(0) } else { result }
+    let result = run_connected(config, name, follow_selection, &connection, log);
+    if let Err(error) = &result {
+        log.failure("forwarding", error);
+    }
+    if let Some(reason) = connection.close_reason() {
+        log.event(format_args!("event=transport_closed reason={reason}"));
+        return Ok(0);
+    }
+    #[cfg(target_os = "macos")]
+    if _terminal.owns_pty
+        && let Err(error) = &result
+    {
+        // Write diagnostics before the final drain, without waiting on stderr.
+        let fd = libc::STDERR_FILENO;
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            if flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) == 0 {
+                let newline = if libc::isatty(fd) == 1 { "\r\n" } else { "\n" };
+                let message = format!("neordr: {error:#}{newline}");
+                libc::write(fd, message.as_ptr().cast(), message.len());
+                libc::fcntl(fd, libc::F_SETFL, flags);
+            }
+        }
+        return Ok(1);
+    }
+    result
 }
 
 fn run_connected(
@@ -441,18 +640,27 @@ fn run_connected(
     mut name: String,
     follow_selection: bool,
     connection: &Connection,
+    log: &AttachmentLog,
 ) -> Result<i32> {
     let mut decoder = Decoder::default();
     loop {
-        let mut ui = Ui::start(config, &name, follow_selection)?;
+        let mut ui = Ui::start(config, &name, follow_selection, log)?;
         decoder.switch_editor();
         let mut next_check = Instant::now();
         let mut size = dimensions()?;
         loop {
-            if connection.closed() {
+            if let Some(reason) = connection.close_reason() {
+                log.event(format_args!(
+                    "event=forwarding_stopped reason={reason} ui_pid={}",
+                    ui.child.id(),
+                ));
                 return Ok(0);
             }
             if let Some(status) = ui.child.try_wait()? {
+                log.event(format_args!(
+                    "event=ui_exit ui_pid={} status={status}",
+                    ui.child.id(),
+                ));
                 if follow_selection && let Some(next) = remaining_editor(config, &name)? {
                     name = next;
                     break;
@@ -474,6 +682,10 @@ fn run_connected(
                     && let Some(selected) = selection::current(config)?
                     && selected != name
                 {
+                    log.event(format_args!(
+                        "event=workspace_switch source=selection from={name} to={selected} ui_pid={}",
+                        ui.child.id(),
+                    ));
                     name = selected;
                     break;
                 }
@@ -502,6 +714,7 @@ fn run_connected(
             if fds[1].revents & libc::POLLIN != 0 {
                 match ui.master.read(&mut buffer) {
                     Ok(0) => {
+                        log.event(format_args!("event=ui_eof ui_pid={}", ui.child.id()));
                         if follow_selection && let Some(next) = remaining_editor(config, &name)? {
                             name = next;
                             break;
@@ -509,9 +722,23 @@ fn run_connected(
                         return Ok(0);
                     }
                     Ok(n) => {
-                        connection.write(1, &buffer[..n], None)?;
+                        connection
+                            .write(1, &buffer[..n], None)
+                            .inspect_err(|error| {
+                                log.event(format_args!(
+                                    "event=outer_write_failed ui_pid={} io_kind={:?} errno={:?}",
+                                    ui.child.id(),
+                                    error.kind(),
+                                    error.raw_os_error(),
+                                ));
+                            })?;
+                        if !ui.saw_output {
+                            ui.saw_output = true;
+                            log.event(format_args!("event=first_output ui_pid={}", ui.child.id()));
+                        }
                     }
                     Err(e) if e.raw_os_error() == Some(libc::EIO) => {
+                        log.event(format_args!("event=ui_pty_eio ui_pid={}", ui.child.id()));
                         if follow_selection && let Some(next) = remaining_editor(config, &name)? {
                             name = next;
                             break;
@@ -545,6 +772,7 @@ fn run_connected(
                     Err(e) => return Err(e.into()),
                 };
                 if n == 0 {
+                    log.event(format_args!("event=outer_eof ui_pid={}", ui.child.id()));
                     return Ok(0);
                 }
                 decoder.feed(&buffer[..n])
@@ -555,21 +783,31 @@ fn run_connected(
             for event in events {
                 let result = match event {
                     Event::Bytes(bytes) => {
-                        connection.write(
-                            ui.master.as_raw_fd(),
-                            &bytes,
-                            Some(ui.master.as_raw_fd()),
-                        )?;
+                        connection
+                            .write(ui.master.as_raw_fd(), &bytes, Some(ui.master.as_raw_fd()))
+                            .inspect_err(|error| {
+                                log.event(format_args!(
+                                    "event=ui_write_failed ui_pid={} io_kind={:?} errno={:?}",
+                                    ui.child.id(),
+                                    error.kind(),
+                                    error.raw_os_error(),
+                                ));
+                            })?;
                         continue;
                     }
                     Event::TerminalResponse(bytes) => {
                         if !switched_editor {
-                            crate::nvim::terminal_response(&ui.instance.socket, bytes)?;
+                            ui.terminal_response(bytes, log);
                         }
                         continue;
                     }
                     Event::Action("detach") => {
-                        ui.action(connection, "barrier", None)?;
+                        log.event(format_args!(
+                            "event=detach_requested ui_pid={}",
+                            ui.child.id()
+                        ));
+                        ui.action(connection, "barrier", None)
+                            .inspect_err(|error| log.failure("detach_barrier", error))?;
                         return Ok(0);
                     }
                     Event::Action("ignore") => continue,
@@ -578,7 +816,9 @@ fn run_connected(
                 };
                 // If ordering cannot be established, detach rather than send
                 // subsequent text to a possibly different terminal.
-                if let Some(workspace) = result.context("remote gesture")?
+                if let Some(workspace) = result
+                    .inspect_err(|error| log.failure("gesture", error))
+                    .context("remote gesture")?
                     && follow_selection
                 {
                     crate::router::execute(
@@ -594,9 +834,13 @@ fn run_connected(
                     )?;
                     let selected = workspace.split_once(':').context("invalid workspace ID")?.0;
                     if selected != name {
+                        log.event(format_args!(
+                            "event=workspace_switch source=gesture from={name} to={selected} ui_pid={}",
+                            ui.child.id(),
+                        ));
                         name = selected.to_owned();
                         drop(ui);
-                        ui = Ui::start(config, &name, follow_selection)?;
+                        ui = Ui::start(config, &name, follow_selection, log)?;
                         decoder.discard_terminal_response();
                         switched_editor = true;
                     }
@@ -604,9 +848,18 @@ fn run_connected(
             }
             let closed = libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
             if fds[0].revents & closed != 0 {
+                log.event(format_args!(
+                    "event=outer_pty_poll_closed revents={:#x}",
+                    fds[0].revents,
+                ));
                 return Ok(0);
             }
             if fds[1].revents & closed != 0 {
+                log.event(format_args!(
+                    "event=ui_pty_poll_closed ui_pid={} revents={:#x}",
+                    ui.child.id(),
+                    fds[1].revents,
+                ));
                 // Linux can report PTY HUP without POLLIN or a reaped child.
                 if follow_selection && let Some(next) = remaining_editor(config, &name)? {
                     name = next;

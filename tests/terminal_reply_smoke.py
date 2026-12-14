@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Verify OSC replies take the RPC path through both Neordr attachments."""
 import base64
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import pty
+import socket
 import struct
 import subprocess
 import tempfile
@@ -15,6 +17,21 @@ import threading
 import time
 
 from moshi_smoke import BIN, eventually, lua, rpc
+
+
+@contextmanager
+def refuse_new_connections(address):
+    # The established remote UI stays connected. Only new opens of this Unix
+    # socket path should get ECONNREFUSED until the original path is restored.
+    saved = address.with_suffix('.saved')
+    address.rename(saved)
+    try:
+        with socket.socket(socket.AF_UNIX) as refusing:
+            refusing.bind(str(address))
+            yield
+    finally:
+        address.unlink(missing_ok=True)
+        saved.rename(address)
 
 
 def main():
@@ -49,6 +66,8 @@ with open(sys.argv[1], 'ab', buffering=0) as capture:
                 eventually(address.exists)
                 start([str(BIN), '--session', 'replies', 'serve', '--nvim', str(address)], stdout=log)
                 eventually(lambda: endpoint.exists() and rpc(endpoint, 'ping'))
+                attachment_log = endpoint.parents[2] / 'attachment.log'
+                attachment_log.touch(mode=0o600)
                 pane = editor(
                     "local b=vim.api.nvim_get_current_buf(); local env=require('neordr.backend').prepare(b); "
                     f"vim.fn.jobstart({{'python3',{json.dumps(str(fixture))},{json.dumps(str(capture))}}},"
@@ -109,6 +128,17 @@ with open(sys.argv[1], 'ab', buffering=0) as capture:
                             (b'\x1b]4;36;rgb:0000/afaf/8787', b'\x1b\\'),
                             (b'\x1b]52;c;' + base64.b64encode(b'x' * 100_000), b'\x07'),
                         ]
+                        palette, palette_end = replies[0]
+                        if mode == 'pty':
+                            before = capture.read_bytes()
+                            count = int(editor('return vim.g.terminal_reply_count or 0'))
+                            with refuse_new_connections(address):
+                                send(palette + palette_end + b'AFTER-REFUSAL')
+                                eventually(lambda: 'stage=terminal_response' in attachment_log.read_text())
+                                eventually(lambda: b'AFTER-REFUSAL' in capture.read_bytes()[len(before):])
+                                assert capture.read_bytes() == before + b'AFTER-REFUSAL'
+                                assert child.poll() is None
+                            assert int(editor('return vim.g.terminal_reply_count or 0')) == count
                         for body, terminator in replies:
                             before = capture.read_bytes()
                             count = int(editor('return vim.g.terminal_reply_count or 0'))
@@ -127,6 +157,16 @@ with open(sys.argv[1], 'ab', buffering=0) as capture:
                             assert editor('return vim.g.terminal_reply_hash') == expected_hash
                             assert editor('return vim.fn.sha256(vim.v.termresponse)') == expected_hash
                             assert capture.read_bytes() == before + b'NEXT-KEY'
+                        if mode == 'pty':
+                            before = capture.read_bytes()
+                            count = int(editor('return vim.g.terminal_reply_count or 0'))
+                            with refuse_new_connections(address):
+                                send(palette + palette_end + b'AFTER-REUSE')
+                                eventually(lambda: b'AFTER-REUSE' in capture.read_bytes()[len(before):])
+                            eventually(lambda: int(editor('return vim.g.terminal_reply_count or 0')) == count + 1)
+                            assert capture.read_bytes() == before + b'AFTER-REUSE'
+                            print('pty: refused response preserves attachment and established reply channel survives refusal',
+                                  flush=True)
                         # A synthetic outbound clipboard write should still reach
                         # the outer terminal. The fixture never updates a clipboard.
                         editor("vim.api.nvim_ui_send(string.char(27)..']52;c;dGVzdA=='..string.char(7)); return true")

@@ -35,3 +35,19 @@ that editor processes and terminal jobs survive attachment teardown.
 Existing attachment processes retain their old code after binary replacement.
 A fresh terminal connection is required to use the fix. No editor, bridge,
 router, or agent restart is required.
+
+## Darwin exit stall
+
+A later incident left Mosh blocked in its PTY write while the Neordr attachment
+was already in the kernel's exiting state. Darwin can wait for queued output
+before revoking the controlling PTY. Opening and closing the controlling
+terminal before launching Neordr reproduced this wait in a disposable session.
+
+During teardown of its own controlling PTY on macOS, Neordr gives pending
+output a short chance to drain. It then discards any output still queued so
+Darwin can complete the exit. The dying PTY stays raw so incoming bytes cannot
+echo and refill the queue. For an attachment launched by an existing terminal
+session, Neordr restores the original terminal settings.
+
+The lifecycle test keeps the controlling PTY open while a Mosh-style writer
+sends input without reading output. The attachment and writer must both exit.

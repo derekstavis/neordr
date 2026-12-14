@@ -38,6 +38,8 @@ def main():
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             router = root / 'config/herdr/herdr.sock'
             eventually(lambda: router.exists() and rpc(router, 'ping'))
+            attachment_log = router.with_name('attachment.log')
+            attachment_log.touch(mode=0o600)
             master, slave = pty.openpty()
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0))
             attached = subprocess.Popen([str(alias)], env=env, stdin=slave, stdout=slave, stderr=slave)
@@ -71,6 +73,11 @@ def main():
             os.write(master, b':detach\r')
             assert attached.wait(timeout=5) == 0
             assert children[0].poll() is None and children[1].poll() is None, 'attachment killed the surviving editor'
+            events = attachment_log.read_text()
+            for event in ['attach_start', 'ui_spawned', 'first_output',
+                          'workspace_switch source=selection', 'attach_exit code=0']:
+                assert f'pid={attached.pid} event={event}' in events, (event, events)
+            assert 'vim.g.default_ui_marker' not in events
             print('Default session, cross-editor focus switching, input isolation, and detach: PASS')
         finally:
             for child in reversed(children):

@@ -31,11 +31,21 @@ pub fn read_lua(socket: &Path, code: &str, args: Vec<Value>) -> Result<Value> {
     lua_rpc(socket, "nvim__exec_lua_fast", code, args)
 }
 
-pub(crate) fn terminal_response(socket: &Path, response: Vec<u8>) -> Result<()> {
+pub(crate) fn terminal_response(
+    socket: &Path,
+    channel: &mut Option<UnixStream>,
+    response: Vec<u8>,
+) -> Result<()> {
     let response = String::from_utf8(response).context("invalid terminal response")?;
-    let mut stream =
-        UnixStream::connect(socket).context("connect to Neovim for terminal response")?;
-    stream.set_write_timeout(Some(Duration::from_millis(500)))?;
+    let mut stream = match channel.take() {
+        Some(stream) => stream,
+        None => {
+            let stream =
+                UnixStream::connect(socket).context("connect to Neovim for terminal response")?;
+            stream.set_write_timeout(Some(Duration::from_millis(500)))?;
+            stream
+        }
+    };
     let message = Value::Array(vec![
         2.into(),
         "nvim_ui_term_event".into(),
@@ -43,7 +53,10 @@ pub(crate) fn terminal_response(socket: &Path, response: Vec<u8>) -> Result<()> 
     ]);
     let mut bytes = Vec::new();
     rmpv::encode::write_value(&mut bytes, &message)?;
+    // A failed write may have left a partial RPC message. Drop that stream
+    // so a subsequent response starts on a fresh channel.
     stream.write_all(&bytes)?;
+    *channel = Some(stream);
     Ok(())
 }
 

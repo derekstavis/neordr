@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import select
 import signal
 import struct
 import subprocess
@@ -14,6 +15,7 @@ import tempfile
 import termios
 import threading
 import time
+import tty
 from moshi_smoke import BIN, eventually, lua, rpc
 from attach_prompt_smoke import Client
 
@@ -25,9 +27,15 @@ def stop(process):
         except subprocess.TimeoutExpired: process.kill(); process.wait(timeout=3)
 
 
-def outer(command, env, drain=True):
+def outer(command, env, drain=True, controlling=False):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 12, 51, 0, 0))
+    if controlling:
+        # Darwin retains a controlling-terminal reference after /dev/tty closes.
+        command = [sys.executable, '-c',
+                   'import fcntl, os, sys, termios; '
+                   'fcntl.ioctl(0,termios.TIOCSCTTY,0); os.close(os.open("/dev/tty",os.O_RDWR)); '
+                   'os.execv(sys.argv[1],sys.argv[1:])', *command]
     process = subprocess.Popen(command, env=env, stdin=slave, stdout=slave,
                                stderr=slave, start_new_session=True)
     os.close(slave)
@@ -71,9 +79,15 @@ def main():
                 'time.sleep(120)\n')
             peer.chmod(0o755)
             fake_env = {**env,'PATH':str(fake)+os.pathsep+env['PATH']}
-            for case in ['lossless', 'outer-write-before-read', 'blocked-output-sigterm']:
+            cases = ['lossless', 'outer-write-before-read', 'blocked-output-sigterm']
+            if sys.platform == 'darwin':
+                cases.append('controlling-pty-exit')
+            for case in cases:
                 for path in [root/'peer.pid',root/'received',root/'go']:path.unlink(missing_ok=True)
-                attached, master, reader = outer([str(BIN),'--session','ui'], fake_env, drain=case=='lossless')
+                attached, master, reader = outer(
+                    [str(BIN),'--session','ui'], fake_env, drain=case=='lossless',
+                    controlling=case=='controlling-pty-exit')
+
                 writer = None
                 try:
                     eventually((root/'peer.pid').exists)
@@ -103,15 +117,33 @@ def main():
                             assert b''.join(output)==b'OUTPUT-'*150000
                     else:
                         (root/'go').touch()
+                        assert select.select([master], [], [], 4)[0], 'attachment produced no output'
                         time.sleep(.3) # Let the unattended outer PTY fill.
                     attached.terminate()
+                    if case == 'controlling-pty-exit':
+                        # A Mosh-style writer leaves terminal output unread until
+                        # its write completes. Keep the master open throughout.
+                        def send_until_detach():
+                            try: os.write(master, b'x' * (128 * 1024))
+                            except OSError: pass
+                        writer = threading.Thread(target=send_until_detach, daemon=True)
+                        writer.start()
                     assert attached.wait(timeout=4)==0, case
+                    if case == 'controlling-pty-exit':
+                        writer.join(timeout=2)
+                        assert not writer.is_alive(), 'PTY writer did not exit'
                     print(case+': PASS',flush=True)
                 finally:
                     # The old implementation cannot service SIGTERM in a blocked write.
                     if (root/'peer.pid').exists():
                         try: os.kill(int((root/'peer.pid').read_text()),signal.SIGKILL)
                         except ProcessLookupError: pass
+                    if case == 'controlling-pty-exit' and attached.poll() is None:
+                        # A failing build can be stuck in the kernel after SIGKILL.
+                        # Disable echo before flushing so the test writer cannot
+                        # refill the output queue during cleanup.
+                        tty.setraw(master, termios.TCSANOW)
+                        termios.tcflush(master, termios.TCIOFLUSH)
                     stop(attached);os.close(master)
                     if reader:reader.join(timeout=1)
                     if writer:writer.join(timeout=1)
