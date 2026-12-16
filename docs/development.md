@@ -276,7 +276,30 @@ Tags such as `vX.Y.Z-rc.1` publish as prereleases, without becoming Latest.
 Failed builds do not publish a release. Rerun failed jobs or use the workflow's
 manual tag input to retry; published assets are never overwritten.
 
-The landing page lives in `site/` and deploys through GitHub Pages. Keep its
-feature claims aligned with the README and link private downloads to GitHub's
-authenticated release flow. A public Pages deployment must contain only the
-static website, not repository source, configuration, or private artifacts.
+## Website demos
+
+The Website workflow tests recordings on pull requests and rebuilds them before every Pages
+deployment. No screenshots or generated JavaScript need committing. To preview
+with Neovim 0.12+, Python 3.10+ and the repository toolchain, run
+
+```sh
+python3 scripts/demo.py --record
+python3 -m http.server 8080 --bind 127.0.0.1 --directory site
+```
+
+Open http://127.0.0.1:8080/ and test Detach, Reconnect and Replay in each
+scenario. Run `python3 scripts/demo.py` for an interactive disposable editor.
+
+Each [fixture](../examples/demo) uses a new temporary home, router, Neovim
+process and managed Python job. The recorder attaches the CLI in a PTY, reads
+syntax groups and pane text, sends Ctrl-B q, verifies the UI count falls to
+zero, and advances the job before reattaching. It verifies the original pane
+and source before writing `site/demos.js`. The page reconstructs these states
+in HTML. No remote shell runs in the browser. The review uses scripted text.
+Only the source excerpt and terminal output are exported. Keep both free of
+personal information.
+
+To add a scenario, create a Python fixture with an input checkpoint and a
+final input to hold the job open. Register its name and output markers in
+`CASES`, and add the corresponding selector and captions in the site.
+A failed recording stops publication. Only the static site directory ships.

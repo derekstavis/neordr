@@ -3,13 +3,21 @@
 Neordr consists of a Rust executable and a Neovim plugin in the same repository.
 Install the binary and choose one plugin installation method below. Moshi and Herdr are optional clients, installed separately.
 
+**Release status:** v0.1.0 is the latest published release. This guide also
+describes upcoming v0.2.0 functionality on `main`, including health checks,
+help, and router service management. To use those features before the release,
+[build from source](#build-from-source) and install the matching `main` plugin.
+
+To try a temporary editor with no permanent installation, follow the
+[local demo](../README.md#get-started). Skip the release steps when using main.
+
 ## Requirements
 
 - Linux or macOS, on x86-64 or AArch64 / Apple Silicon.
 - Neovim **0.12+** on `PATH`. Testing uses **0.12.5**. Neordr depends on
   `--remote-ui`, `:detach`, and the experimental `nvim__exec_lua_fast` API;
   older Neovim releases are not supported.
-- For the download commands below: authenticated GitHub CLI (`gh`). For source builds: Git
+- For direct downloads use `curl` and `tar`. For source builds: Git
   and Rust via rustup. Release archives can also be downloaded in a browser.
 
 ## Install a release
@@ -33,19 +41,20 @@ The example below selects Apple Silicon. Set `version` and `target` for your
 release and machine, then run in a temporary directory:
 
 ```sh
-version=v0.2.0
+version=v0.1.0
 target=aarch64-apple-darwin
 archive="neordr-${version}-${target}.tar.gz"
 
-gh release download "$version" --repo derekstavis/neordr \
-  --pattern "$archive" --pattern SHA256SUMS
+base="https://github.com/derekstavis/neordr/releases/download/$version"
+curl -fLO "$base/$archive"
+curl -fLO "$base/SHA256SUMS"
 ```
 
 Verify the downloaded archive against `SHA256SUMS` before extracting it. On
 macOS:
 
 ```sh
-shasum -a 256 --check --ignore-missing SHA256SUMS
+grep -F "  $archive" SHA256SUMS | shasum -a 256 --check
 ```
 
 On Linux:
@@ -88,9 +97,10 @@ It needs neither Cargo nor initialized Git submodules. The executable is
 installed separately by the previous step; there is no build hook or automatic
 binary download.
 
-The examples below pin the plugin to v0.2.0. Use the same tag for the plugin
-and binary. Development versions may change, so update the binary when the
-plugin's compatibility check requests it.
+The examples below pin the plugin to the currently published v0.1.0. Use the
+same tag for the plugin and binary. For a source build, use `main` for both.
+Development versions may change, so update the binary when the plugin's
+compatibility check requests it.
 
 ### vim.pack
 
@@ -98,7 +108,7 @@ Add this to `init.lua` before configuring plugins that start terminal jobs:
 
 ```lua
 vim.pack.add({
-  { src = 'https://github.com/derekstavis/neordr.git', version = 'v0.2.0' },
+  { src = 'https://github.com/derekstavis/neordr.git', version = 'v0.1.0' },
 })
 require('neordr').setup()
 ```
@@ -113,7 +123,7 @@ Add this plugin specification to your existing `lazy.nvim` configuration:
 ```lua
 {
   url = 'https://github.com/derekstavis/neordr.git',
-  tag = 'v0.2.0',
+  tag = 'v0.1.0',
   submodules = false,
   lazy = false,
   main = 'neordr',
@@ -154,26 +164,33 @@ different environment from your shell, set `bin` to its absolute path in
 `setup` (or in `opts` for `lazy.nvim`).
 
 The setup starts a bridge for this editor and ensures the shared router is
-running. Internal bridge names are generated from the initial directory and editor
-identity. Editors appear as workspaces in the default session.
+running. With v0.1.0, session names are generated from the initial directory
+and editor identity. In the upcoming v0.2.0, editors appear as workspaces in
+the default session.
 
-Restart Neovim and run `:checkhealth neordr`. Health checks inspect readiness
-without restarting your editor or terminal jobs. See `:help neordr` for options.
+With a source build of the upcoming v0.2.0, restart Neovim and run
+`:checkhealth neordr`. Health checks inspect readiness without restarting your
+editor or terminal jobs. See `:help neordr` for options. These commands are not
+available in the v0.1.0 plugin.
 
 Run `:NeordrTerm` to open a managed shell in a split, then `:NeordrStatus`
 to see its session name. In another terminal:
 
 ```sh
 neordr session list --json
-neordr --session default rpc pane.list
-neordr session attach default
+neordr --session SESSION_NAME rpc pane.list
+neordr session attach SESSION_NAME
 ```
 
-`default` is the session returned by `session list`. Attachments share your
+Use a name returned by `session list` (`default` on the upcoming v0.2.0).
+Attachments share your
 editor's state. Detach with Ctrl-B, q or `:detach`; quitting Neovim stops its
 terminal jobs.
 
 ## Run the router as a service
+
+This feature is available on `main` and is planned for v0.2.0; it is not in
+the v0.1.0 release.
 
 The shared router starts on demand, but a router started from an ssh login or
 another service passes that launch context to every workspace it creates. On
@@ -243,7 +260,7 @@ Herdr, keep its real executable separately and arrange your Moshi host's `PATH`
 so it resolves the intended alias. Neordr's router and a real Herdr server
 cannot own the same default Herdr socket at the same time.
 
-Reconnect Moshi to the host. The default session appears in its **Herdr** picker;
+Reconnect Moshi to the host. On v0.1.0, choose the generated session name. On main, the default session appears in the **Herdr** picker;
 its sidebar contains one workspace per Neovim editor.
 Create a new managed terminal, start `claude` or `codex`, and select **Chat** to
 use Chat View or **Term** for the complete editor. Agent processes started
@@ -251,7 +268,7 @@ before integration was enabled do not acquire its environment retroactively.
 
 ## Connect Herdr's interactive interface
 
-Keep an actual Herdr executable at a separate path from the Moshi alias:
+On main, keep an actual Herdr executable at a separate path from the Moshi alias:
 
 ```sh
 /path/to/herdr --session default
@@ -274,7 +291,8 @@ install -m 755 target/release/neordr "$HOME/.local/bin/neordr.new"
 mv "$HOME/.local/bin/neordr.new" "$HOME/.local/bin/neordr"
 ```
 
-Use the source checkout as the Lua runtime instead of the release path:
+Run `pwd` inside the repository. Substitute its absolute path for `~/path/to/neordr`
+below and add these lines to `init.lua`. Use this checkout as the Lua runtime:
 
 ```lua
 vim.opt.runtimepath:prepend(vim.fn.expand('~/path/to/neordr'))

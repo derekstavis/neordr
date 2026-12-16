@@ -371,6 +371,17 @@ fn ansi_capture_preserves_rendered_styles_and_degrades_without_focus_changes() {
         term["editor"].as_u64(),
     );
     fixture.rpc("pane.focus", json!({"pane_id":term["pane"]}));
+    // Neovim resizes the previously hidden terminal asynchronously on focus.
+    // Compare both formats only once the buffer has caught up with the split.
+    let rows = nvim::exec_lua(
+        &fixture.socket,
+        "return vim.api.nvim_win_get_height(0)",
+        vec![],
+    )
+    .unwrap()
+    .as_u64()
+    .unwrap() as usize;
+    wait_for(|| capture("text", "visible").split('\n').count() == rows);
     let focused_plain = capture("text", "visible");
     let ansi = capture("ansi", "visible");
     assert!(
