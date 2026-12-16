@@ -228,6 +228,11 @@ whether the service is installed.
 
 ## Connect Moshi
 
+For the workspace model shown on the website, [build main](#build-from-source)
+and enable Neordr in your normal Neovim config. Open Neovim in two projects.
+Run `:NeordrTerm` in each. Both editors appear as workspaces and every
+running terminal buffer becomes a pane.
+
 Install and configure Moshi's host service and Claude/Codex hooks following
 [Moshi's documentation](https://getmoshi.app/docs/herdr). Neordr uses the
 existing binaries and agent transcript readers.
@@ -260,11 +265,14 @@ Herdr, keep its real executable separately and arrange your Moshi host's `PATH`
 so it resolves the intended alias. Neordr's router and a real Herdr server
 cannot own the same default Herdr socket at the same time.
 
-Reconnect Moshi to the host. On v0.1.0, choose the generated session name. On main, the default session appears in the **Herdr** picker;
-its sidebar contains one workspace per Neovim editor.
-Create a new managed terminal, start `claude` or `codex`, and select **Chat** to
-use Chat View or **Term** for the complete editor. Agent processes started
-before integration was enabled do not acquire its environment retroactively.
+Reconnect Moshi to the host. On v0.1.0, choose the generated session name.
+On main, select **default** in the **Herdr** picker. Its sidebar contains one
+workspace per Neovim editor.
+From your phone, tablet, or desktop, select a workspace and a pane. For a
+new `claude` or `codex` process with a detected conversation, choose **Chat**
+to send a message. Choose **Term** to see the same terminal alongside your
+files and edit them in Neovim. Shell panes use Term directly.
+Start agents after enabling the integration so they inherit its environment.
 
 ## Connect Herdr's interactive interface
 

@@ -30,7 +30,6 @@ header,
 footer,
 nav,
 .actions,
-.choices,
 .bar,
 .control,
 .tab,
@@ -113,8 +112,7 @@ em {
   color: #e0edfa;
   text-shadow: 0 1px 6px #051122;
 }
-.actions,
-.choices {
+.actions {
   justify-content: center;
   gap: 12px;
 }
@@ -141,27 +139,9 @@ button {
   margin-right: 7px;
 }
 #demo {
-  max-width: 900px;
+  max-width: 980px;
   margin: auto;
   scroll-margin-top: 20px;
-}
-.choices {
-  gap: 4px;
-  background: #0b1524e8;
-  border: 1px solid #3a5368;
-  border-radius: 12px;
-  padding: 4px;
-  width: fit-content;
-  margin: 0 auto 16px;
-}
-.choices button {
-  font-size: 0.94rem;
-  padding: 8px 20px;
-  color: #c6d6e6;
-}
-.choices [aria-pressed='true'] {
-  background: #24454b;
-  color: var(--mint);
 }
 .window,
 .snippet {
@@ -183,16 +163,6 @@ button {
   padding: 0 20px;
   color: #c6d2de;
   font-size: 0.875rem;
-}
-.lights {
-  width: 10px;
-  height: 10px;
-  border-radius: 100%;
-  background: #fa8983;
-  box-shadow:
-    17px 0 #ffd784,
-    34px 0 #7ce7b4;
-  margin-right: 66px;
 }
 #connection {
   color: var(--mint);
@@ -273,21 +243,6 @@ button {
   width: 0.62em;
   height: 1.15em;
   margin-top: 4px;
-}
-#away:not([hidden]) {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  text-align: center;
-  padding: 24px;
-  background: #0a1420f7;
-  color: var(--muted);
-}
-#away strong {
-  font-size: 1.4rem;
-  color: var(--mint);
-  margin-bottom: 8px;
 }
 .control {
   gap: 14px;
@@ -399,8 +354,7 @@ footer {
     width: 112px;
     height: auto;
   }
-  nav,
-  .choices button {
+  nav {
     font-size: 0.875rem;
   }
   .github {
@@ -408,7 +362,6 @@ footer {
   }
   .github svg,
   .wide,
-  .lights,
   .tab span:last-child {
     display: none;
   }
@@ -424,15 +377,6 @@ footer {
   }
   .actions a {
     padding: 10px 16px;
-  }
-  .choices {
-    width: 100%;
-    gap: 0;
-    justify-content: space-around;
-  }
-  .choices button {
-    padding: 8px 5px;
-    flex: auto;
   }
   .bar,
   .screen,
@@ -477,5 +421,159 @@ footer {
   .control .actions {
     flex-direction: column-reverse;
     gap: 0;
+  }
+}
+.layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+aside {
+  background: #0c1521;
+  border-right: 1px solid var(--line);
+  padding: 22px 12px;
+}
+aside strong,
+.identity small {
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-weight: 450;
+}
+aside strong {
+  padding-left: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+#workspaces h3 {
+  font: 600 1rem var(--mono);
+  margin: 24px 0 7px 10px;
+}
+#workspaces h3:before {
+  content: '⌄ ';
+  color: var(--mint);
+}
+#workspaces button {
+  font-size: 0.92rem;
+  font-weight: 500;
+  padding: 9px 8px 9px 26px;
+  width: 100%;
+  text-align: left;
+  color: var(--muted);
+}
+#workspaces button:before {
+  content: '›_ ';
+  font-family: var(--mono);
+}
+#workspaces [data-pane='review']:before {
+  content: '✳  ';
+}
+#workspaces [aria-pressed='true'],
+.modes [aria-pressed='true'] {
+  background: #21434a;
+  color: var(--mint);
+}
+.modes {
+  display: flex;
+  background: #0c1521;
+  border-radius: 9px;
+  padding: 3px;
+}
+.modes button {
+  padding: 2px 14px;
+  border-radius: 6px;
+}
+.modes button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  text-decoration: none;
+}
+#chat {
+  padding: 32px clamp(18px, 4vw, 55px);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 1.06rem;
+  min-height: 480px;
+}
+.identity {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-weight: 650;
+}
+#chat p {
+  padding: 15px 20px;
+  width: fit-content;
+  max-width: 87%;
+  margin: 32px 0 20px;
+  white-space: pre-line;
+}
+#chat #question {
+  margin-left: auto;
+  background: #26544f;
+  border-radius: 17px 17px 2px 17px;
+}
+#reply {
+  background: #1c2c3e;
+  border-radius: 17px 17px 17px 2px;
+}
+#inspect {
+  color: var(--mint);
+  font-size: 0.94rem;
+  padding: 8px 0;
+}
+.shell {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.control button {
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  aside {
+    padding: 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  aside strong,
+  #connection {
+    display: none;
+  }
+  #workspaces {
+    display: flex;
+    gap: 8px;
+    justify-content: space-around;
+  }
+  #workspaces h3 {
+    margin: 0 0 6px 4px;
+    font-size: 0.88rem;
+  }
+  #workspaces button {
+    width: auto;
+    padding: 6px;
+    font-size: 0.86rem;
+  }
+  #workspaces button:before {
+    display: none;
+  }
+  #chat {
+    min-height: 380px;
+    font-size: 1rem;
+    padding: 20px 15px;
+  }
+  #chat p {
+    margin: 20px 0 10px;
+    padding: 12px 14px;
+  }
+  #chat .identity small {
+    font-size: 0.75rem;
+  }
+  .control {
+    flex-wrap: wrap;
+  }
+  .control .actions {
+    flex-direction: row;
+    margin-left: auto;
   }
 }

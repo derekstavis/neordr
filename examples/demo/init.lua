@@ -33,4 +33,4 @@ vim.api.nvim_create_autocmd('TermOpen', {callback = function()
   vim.wo.cursorline = false
   vim.wo.signcolumn = 'no'
 end})
-assert(require('neordr').setup({bin = vim.env.DEMO_ROOT .. '/target/debug/neordr', session = 'demo'}))
+assert(require('neordr').setup({bin = vim.env.DEMO_ROOT .. '/target/debug/neordr', session = vim.env.DEMO_WORKSPACE}))

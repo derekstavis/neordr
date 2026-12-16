@@ -7,8 +7,10 @@ write their own text and not automate posting.
 
 ## Audience and positioning
 
-Start with Neovim users who already run shells, tests, Claude Code or Codex in
-terminal buffers and want to pick a specific job from another device. Moshi
+Lead with **Neovim is your multiplexer**. Start with developers who use one
+Neovim per project and already run shells, tests, Claude Code or Codex inside
+the editor. They can use their existing projects and splits from a phone,
+tablet or desktop without arranging a second set of multiplexer panes. Moshi
 users who keep moving between Term and Chat are the closest fit. People who
 only need remote file editing have less reason to adopt a bridge. This is a
 positioning hypothesis based on workflows, with no usage survey behind it.
@@ -19,17 +21,20 @@ positioning hypothesis based on workflows, with no usage survey behind it.
 | [Herdr in Moshi](https://getmoshi.app/docs/herdr) | Agent-aware workspaces and pane selection | The developer wants those controls with Neovim owning the jobs. Herdr is also a client. |
 | [distant.nvim](https://github.com/chipsenkbeil/distant.nvim) | Working with remote files and programs from a local editor | The developer wants the existing host editor, its unsaved buffers and running processes. |
 
-Lead with the split and show the result after reconnect. Follow with the
-Moshi sidebar and hooks for agent users. Ask early users which terminal
+Open Moshi Chat for a storefront agent. Switch to Term to inspect checkout.py,
+select the test pane, then open the accounts workspace to check its migration. Ask early users which terminal
 plugin they use, whether their first detach worked and where setup stalled.
 Track these through voluntary issue reports. Avoid collecting transcripts.
 
 ## Short introduction
 
-I run tests and coding agents inside Neovim. When I step away, I still want
-to pick a specific terminal and see the code around it. Neordr exposes those
-buffers to Moshi and the Herdr TUI. [Try a recorded session](https://derekstavis.github.io/neordr/#demo)
-or [run a disposable workspace](https://github.com/derekstavis/neordr#get-started)
+Neordr turns Neovim into your multiplexer. Each editor becomes a workspace
+and each running terminal becomes a pane. With Moshi, chat with a supported
+agent on your phone, switch to the full editor to inspect its work, or jump
+to a different project from your tablet or desktop.
+
+[Try the walkthrough](https://derekstavis.github.io/neordr/#demo) or
+[run two temporary editors](https://github.com/derekstavis/neordr#get-started)
 on macOS or Linux with Neovim 0.12+. The demo uses main. Clients share focus
 and layout, so detach a small screen when you're done.
 
