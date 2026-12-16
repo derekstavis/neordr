@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Your editor. Your terminals. Wherever you connect.</strong></p>
+<p align="center"><strong>Your Neovim, wherever you are.</strong></p>
 
 <p align="center">
   <a href="https://github.com/derekstavis/neordr/actions/workflows/ci.yml">CI</a> ·
@@ -14,71 +14,59 @@
   <a href="https://derekstavis.github.io/neordr/">Website</a>
 </p>
 
-Neordr connects **Neovim to Moshi and Herdr**. Keep your editor, terminal jobs,
-and coding agents in Neovim; connect to them from Moshi's web, desktop, or mobile
-clients, or from Herdr's own terminal interface.
+Run tests or a coding agent in a Neovim split. Detach, then reconnect from
+another terminal, [Moshi](https://getmoshi.app/docs/herdr), or the
+[Herdr TUI](https://github.com/herdrdev/herdr). **Neordr makes individual
+terminal buffers selectable while keeping the whole editor visible.** Your
+keymaps, unsaved edits, and running jobs stay in the same Neovim process.
 
-The full editor stays visible. Selecting a terminal focuses its Neovim buffer
-in input mode, so you can move between editing files, running commands, and
-chatting with an agent without maintaining a second workspace layout.
-
-Interfaces are still evolving; see the compatibility limits below.
-
-## What it does
-
-- **Reconnect to your editor.** Discover active Neovim sessions and attach a
-  remote UI while terminal jobs keep running.
-- **Use Moshi Chat View.** Run Claude or Codex in managed Neovim terminals.
-  Existing Moshi hooks discover the agent and stream its conversation.
-- **Manage terminals remotely.** Create, name, split, reorder, focus, and close
-  terminals and workspaces from the sidebar.
-- **Keep your Neovim workflow.** Edit files alongside terminals; integrate your
-  terminal plugin through Lua callbacks or use the built-in terminal command.
-- **Connect with Herdr.** Its interactive interface renders Neovim with native
-  Herdr navigation and terminal selection.
-- **Use remote gestures.** Switch terminals and workspaces, focus splits, zoom,
-  and detach through Herdr's default Ctrl-B shortcuts.
+[Try the interactive recordings](https://derekstavis.github.io/neordr/#demo)
+· [Download v0.1.0](https://github.com/derekstavis/neordr/releases/tag/v0.1.0)
+· [Compatibility limits](#compatibility-and-limits)
 
 ## Get started
 
-Install the binary **and its Lua integration** using the
-[installation guide](docs/installation.md). Release archives target Linux and
-macOS on both x86-64 and AArch64. Neordr requires Neovim 0.12 or newer; the
-verified Neovim version is **0.12.5**.
-
-Install the Lua plugin through your plugin manager. For Neovim's `vim.pack`:
-
-```lua
-vim.pack.add({
-  { src = 'https://github.com/derekstavis/neordr.git', version = 'v0.2.0' },
-})
-require('neordr').setup()
-```
-
-The executable must already be on `PATH`. Pin the plugin and binary to the same release.
-See [plugin installation](docs/installation.md#install-the-neovim-plugin) for
-`lazy.nvim`, release pins, and archive-only installation. No Rust build is needed
-when installing the plugin alongside a downloaded binary.
-
-Run `:checkhealth neordr` to diagnose setup and `:help neordr` for configuration
-and terminal adapters. Setup reports failures without stopping your other
-Neovim configuration; it does not download executables.
-
-Restart Neovim, run `:NeordrTerm`, and start `claude`, `codex`, or your usual
-shell command. In another terminal:
+**Try main without editing your config.** On macOS or Linux, install Neovim
+0.12+, Git, rustup, and Python 3.10+. Run this in a terminal. The first run
+builds the CLI. No client account, agent, or plugin manager is needed.
 
 ```sh
-neordr session list
-neordr session attach default
+git clone https://github.com/derekstavis/neordr.git
+cd neordr
+git submodule update --init vendor/herdr
+python3 scripts/demo.py
 ```
 
-Detach with **Ctrl-B, q** or Neovim's `:detach`; the editor and jobs continue
-running. `:NeordrStatus` shows the session name and Neovim socket.
+1. In the sample split, run `python3 checkout.py`. Wait for the first check.
+2. Press **Ctrl-B**, then **q**. At the prompt, press Enter to reconnect.
+3. Press Enter in the split to finish the tests. Detach again and type
+   `q` at the prompt to remove the temporary workspace. The checkout remains.
 
-To connect Moshi, install its normal host service and agent hooks, then opt into
-the [Herdr compatibility alias](docs/installation.md#connect-moshi). Moshi displays
-Neordr sessions under **Herdr**. Start agents in newly created managed terminals
-so their process environment carries the correct session identity.
+The demo runs real commands as your user in a temporary home. Use only trusted
+commands. See the [example projects](examples/demo) and
+[how recordings are generated](docs/development.md#website-demos).
+
+## Use your own config
+
+**Published v0.1.0** comes with a matching Lua plugin and prebuilt binaries for
+macOS and Linux on ARM64 and x86-64. Follow the
+[archive or plugin manager instructions](docs/installation.md#install-a-release).
+Run `:NeordrTerm`, then use `neordr session list` in another terminal and
+`neordr session attach SESSION_NAME` with the name it prints.
+
+**Development version on main (planned v0.2.0)** adds grouped workspaces,
+`:checkhealth neordr`, `:help neordr`, and service management.
+[Build from source](docs/installation.md#build-from-source) and use the plugin
+from that checkout. Attach with `neordr session attach default`. The sections
+below describe main.
+
+- **Moshi** — [Configure the host, hooks and Herdr alias](docs/installation.md#connect-moshi).
+  Start Claude or Codex in a fresh `:NeordrTerm`. Choose Term to edit or Chat
+  to follow a detected conversation. Answer approvals from one client at a time.
+- **Herdr** — [Use the original TUI](docs/installation.md#connect-herdrs-interactive-interface)
+  to switch between workspaces and terminal buffers.
+- **Existing terminal plugin** — [Connect Lua callbacks](docs/local-setup.md#terminal-plugin-adapters)
+  to keep your own splits and job lifecycle.
 
 ## How it fits together
 

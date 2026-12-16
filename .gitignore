@@ -5,3 +5,4 @@ __pycache__/
 /nvim.log
 /doc/tags
 .DS_Store
+/site/demos.js

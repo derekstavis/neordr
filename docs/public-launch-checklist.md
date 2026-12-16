@@ -4,6 +4,26 @@ Working checklist for making Neordr public and announcing it. The intended first
 public launch is a **general release**, version **v0.2.0**. Check items only after recording the
 evidence or decision in the linked issue, release notes, or this document.
 
+## December 15 readiness review
+
+The repository is public. v0.1.0 is the published download. The demo and
+grouped workspace documentation target main. The [audience analysis](launch-communications.md#audience-and-positioning)
+and [automated demos](development.md#website-demos) are ready.
+
+- The local macOS suite passed with Neovim 0.12.6, including launchd.
+  The ANSI test now waits for the terminal resize after a hidden split gains focus.
+- The synthetic Moshi suite passed with moshi-hook 0.4.84. Native phone UI,
+  cloud delivery and real agent approvals remain unverified.
+- The v0.1.0 Apple Silicon archive downloaded without authentication and passed
+  the published SHA-256 check. Repeat for all four new assets before promoting v0.2.0.
+- Main requires a pull request and linear history. GitHub private vulnerability
+  reporting was disabled at review. Establish a private channel before announcing.
+- Pages inherits an account-level custom domain. Confirm valid HTTPS on the
+  final URL before promoting the site. Do not change account DNS as part of a project deploy.
+
+The historical checklist below tracks the wider release review. Use the newer
+evidence above where earlier entries describe older repository settings.
+
 ## 1. Decide what we are launching
 
 - [ ] Choose the audience, preview label, release version, and support expectations.
@@ -66,7 +86,7 @@ evidence or decision in the linked issue, release notes, or this document.
   macOS ARM archive has third-party licenses but no Neordr root LICENSE file.
 - [ ] Review issues, pull requests, discussions, workflow logs, and repository
   settings for material that will become visible or need separate treatment.
-- [ ] Update README, installation guide, website, and brand documentation to
+- [x] Update README, installation guide, website, and brand documentation to
   reflect public access, actual release versions, supported capabilities, and
   limitations. Replace private-repository authentication instructions where
   appropriate and check links from a signed-out session.
@@ -79,13 +99,13 @@ evidence or decision in the linked issue, release notes, or this document.
   The October 15 CI job was blocked by billing. After the repository became
   public on October 30, its rerun passed on committed `main`; run CI again on
   the release commit.
-  The `main` branch currently has no branch protection; choose suitable rules.
+  Main now requires a pull request and linear history.
 
 ## 4. Prepare the announcement
 
-- [ ] Write a concise announcement: who Neordr is for, what it does, how to try
+- [x] Write a concise announcement: who Neordr is for, what it does, how to try
   it, release status, requirements, and the most consequential limitations.
-- [ ] Prepare an accurate demo or screenshots with disposable data and no private
+- [x] Prepare an accurate demo or screenshots with disposable data and no private
   conversations, paths, tokens, or personal information. Show the full editor
   and the client experience without implying unsupported features.
 - [ ] Choose channels and timing, identify a maintainer to respond, and prepare

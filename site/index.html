@@ -2,80 +2,73 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#102821">
-  <meta name="description" content="Keep your editor, terminals, and agents in Neovim. Neordr connects them to Moshi and Herdr, so you can pick up the same session from another device.">
-  <meta property="og:title" content="Neordr — your Neovim, within reach">
-  <meta property="og:description" content="A small Rust bridge between Neovim, Moshi, and Herdr. Your full editor. Your running agents. The same session.">
-  <meta property="og:type" content="website">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080f1b">
+  <title>Neordr — Keep your Neovim session within reach</title>
+  <meta name="description" content="Reconnect to your running Neovim editor, terminal jobs and coding agents through Moshi, Herdr or the Neordr CLI. Try a recorded session or run a disposable workspace.">
+  <meta property="og:title" content="Neordr — Your Neovim, wherever you are.">
+  <meta property="og:description" content="Detach mid-test. Reconnect to the same split. Try three recorded Neovim sessions.">
   <meta property="og:url" content="https://derekstavis.github.io/neordr/">
-  <title>Neordr — your Neovim, within reach</title>
-  <link rel="icon" type="image/svg+xml" href="assets/neordr-mark.svg">
+  <link rel="icon" href="assets/neordr-mark.svg">
   <link rel="stylesheet" href="style.css">
+  <script defer src="sky.js"></script>
+  <script defer src="demos.js"></script>
+  <script defer src="app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
-  <header class="header wrap">
-    <a class="brand" href="./" aria-label="Neordr home"><img src="assets/neordr-wordmark.svg" alt="Neordr" width="163" height="40"></a>
-    <nav aria-label="Main navigation"><a href="#how">How it works</a><a href="#start">Get started</a><a class="source-link" href="https://github.com/derekstavis/neordr">GitHub <span aria-hidden="true">↗</span></a></nav>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <header>
+    <a href="./"><img src="assets/neordr-wordmark-dark.svg" width="146" height="36" alt="Neordr"></a>
+    <nav><a href="#demo">Demos</a><a href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md">Docs</a>
+      <a class="github" href="https://github.com/derekstavis/neordr"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 .7a11.6 11.6 0 0 0-3.7 22.6c.6.1.8-.2.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.3 1.8 1.3 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.3-3.2-.1-.3-.5-1.6.1-3.3 0 0 1-.3 3.3 1.2 1.9-.5 3.9-.5 5.8 0 2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 3 .1 3.3.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.8 1.1.8 2.2v3.2c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"/></svg>GitHub</a></nav>
   </header>
-  <main id="main">
-    <section class="hero wrap" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> NEOVIM, CONNECTED</p>
-        <h1 id="hero-title">Your Neovim.<br>Within <em>reach.</em></h1>
-        <p class="lede">Keep your editor, terminals, and agents together. Pick up the same session in Moshi or Herdr, wherever you work.</p>
-        <div class="hero-actions"><a class="button primary" href="#start">Connect your editor <span aria-hidden="true">↗</span></a><a class="text-link" href="#how">See how it works <span aria-hidden="true">↓</span></a></div>
-        <p class="hero-note">A small Rust bridge. A full Neovim session.</p>
-      </div>
-      <div class="hero-aside" aria-hidden="true"><span>01 / SAME EDITOR</span><svg viewBox="0 0 180 160" fill="none"><path d="M22 125V36h40l56 68V36h40v89h-40L62 57v68H22Z" stroke="currentColor" stroke-width="1.5"/><path d="M62 36v21m56 47v21M22 81h40m56 0h40" stroke="currentColor" stroke-width="1.5"/><rect x="82" y="36" width="15" height="15" fill="currentColor"/><rect x="82" y="110" width="15" height="15" fill="currentColor"/></svg><span>ANYWHERE YOU ATTACH</span></div>
+  <main>
+    <section class="hero">
+      <h1>Your Neovim,<br><em>wherever you are.</em></h1>
+      <p>Reconnect to your running editor, terminals, and coding agents<br class="wide"> from Moshi, Herdr, or another terminal.</p>
+      <div class="actions"><a class="primary" href="#start">Get started</a><a class="secondary" href="#demo"><span aria-hidden="true">▶</span> Try a demo</a></div>
     </section>
-
-    <section class="demo wrap" aria-label="Illustration of a connected Neovim workspace">
-      <div class="demo-heading"><span><span class="status-dot" aria-hidden="true"></span> ONE RUNNING SESSION</span><span>EDITOR + TERMINALS + AGENTS</span></div>
-      <div class="workspace">
-        <aside class="workspace-nav" aria-label="Illustrative workspace sidebar">
-          <div class="workspace-label"><span class="mini-mark" aria-hidden="true">N</span> field-notes <span class="small-dot"></span></div>
-          <p class="sidebar-caption">TERMINALS</p>
-          <div class="terminal-choice selected"><span aria-hidden="true">›_</span> build <small>01</small></div>
-          <div class="terminal-choice"><span aria-hidden="true">✳</span> claude <small>02</small></div>
-          <div class="terminal-choice"><span aria-hidden="true">◇</span> codex <small>03</small></div>
-          <div class="sidebar-bottom"><span class="small-dot"></span> Neovim is still running</div>
-        </aside>
-        <div class="editor">
-          <div class="editor-tabs"><span class="active-file">◈ &nbsp; main.rs</span><span>README.md</span><span class="editor-path">src /</span></div>
-          <div class="code" aria-label="Illustrative Rust code"><div><span class="line-number">1</span><span class="code-muted">// The same place you left off.</span></div><div><span class="line-number">2</span></div><div><span class="line-number">3</span><span class="code-purple">fn</span> <span class="code-gold">main</span>() {</div><div><span class="line-number">4</span>    <span class="code-purple">let</span> workspace = <span class="code-mint">"field-notes"</span>;</div><div><span class="line-number">5</span>    <span class="code-gold">println!</span>(<span class="code-mint">"Right where I left it: {workspace}"</span>);</div><div><span class="line-number">6</span>}<span class="cursor" aria-hidden="true"></span></div><div><span class="line-number">7</span></div></div>
-          <div class="editor-status"><span>NORMAL</span><span>main &nbsp; / &nbsp; src/main.rs</span><span>rust &nbsp; 6:2</span></div>
-          <div class="terminal-output"><p><span class="code-mint">❯</span> cargo run</p><p><span class="code-mint">&nbsp; Finished</span> dev profile</p><p>Right where I left it: field-notes</p><p><span class="code-mint">❯</span> <span class="terminal-cursor" aria-hidden="true"></span></p></div>
+    <section id="demo" aria-label="Recorded Neovim demos">
+      <div class="choices" aria-label="Choose a recording" role="group">
+        <button aria-pressed="true">Run tests</button><button aria-pressed="false">Agent review</button><button aria-pressed="false">SQL migration</button>
+      </div>
+      <div class="window">
+        <div class="bar"><span class="lights" aria-hidden="true"></span><span>neordr session attach default</span><span id="connection">Attached</span></div>
+        <div class="screen">
+          <div class="tab"><b>N</b><span id="filename"></span><span>Neordr &nbsp;/&nbsp; default</span></div>
+          <div id="source"></div>
+          <div class="status"><b>CODE</b><span id="path"></span><span>Python &nbsp; 1:1</span></div>
+          <div class="shell"><div id="command"></div><div id="output"></div></div>
+          <div class="status"><b>TERM</b> managed shell</div>
+          <div id="away" hidden><strong>UI detached</strong>Neovim and the job are still running on the host.</div>
         </div>
+        <div class="control"><div id="hint" aria-live="polite"></div><button class="primary" id="step">Detach</button></div>
       </div>
-      <div class="connection-strip"><span class="connection-label">ATTACH THROUGH</span><span class="connection"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>Moshi desktop &amp; web</span><span class="connection"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg>Moshi mobile</span><span class="connection"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>Herdr</span></div>
-      <p class="caption">Illustrated workspace. Neovim owns the editor and terminal jobs; each remote connection attaches a UI.</p>
+      <p class="caption">Interactive replay of real Neordr sessions on main. The agent dialogue is scripted. <a href="https://github.com/derekstavis/neordr/tree/main/examples/demo">View fixtures</a></p>
+      <noscript>Enable JavaScript for the recordings or try the local demo below.</noscript>
     </section>
-
-    <section class="features wrap" aria-labelledby="features-title">
-      <div class="section-intro"><p class="eyebrow">KEEP YOUR WORKFLOW</p><h2 id="features-title">A bridge, with<br>a light touch.</h2><p>Your configuration, keymaps, plugins, and running jobs stay in Neovim. Neordr gives your other tools a way in.</p></div>
-      <div class="feature-list">
-        <article><span class="feature-number">01</span><div><h3>The whole editor comes with you.</h3><p>Edit files and run terminals in the same view. Select a terminal in the sidebar to focus it, ready for input. Create, rename, split, and reorder without leaving the client.</p></div></article>
-        <article><span class="feature-number">02</span><div><h3>Your agents, in Chat View.</h3><p>Run Claude or Codex inside a managed Neovim terminal. Moshi’s existing hooks find the agent and read its conversation. Send a message from Chat View and continue in the same job.</p></div></article>
-        <article><span class="feature-number">03</span><div><h3>Leave the connection. Keep the work.</h3><p>Discover running editor sessions and attach through Neovim’s remote UI. Detach a client while your editor and terminal jobs keep running.</p></div></article>
+    <section id="start">
+      <div><h2>Try it in your terminal.</h2>
+        <p>Launch a temporary Neovim workspace with a sample checkout module and a shell. Your config stays untouched.</p>
+        <p>For macOS or Linux with Neovim 0.12+, Git, rustup, and Python 3.10+. The first run compiles Neordr from source.</p>
+        <a href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md">Install permanently or download v0.1.0</a>
+      </div>
+      <div>
+        <div class="snippet"><div>Shell · main <button id="copy">Copy</button></div><pre id="commands">git clone https://github.com/derekstavis/neordr.git
+cd neordr
+git submodule update --init vendor/herdr
+python3 scripts/demo.py</pre></div>
+        <p>Run <code>python3 checkout.py</code>. Press <kbd>Ctrl-B</kbd> then <kbd>q</kbd> to detach. Press Enter to reconnect, then Enter to finish the tests. Detach again and type <kbd>q</kbd> at the prompt to discard the workspace.</p>
       </div>
     </section>
-
-    <section class="how" id="how" aria-labelledby="how-title"><div class="wrap">
-      <div class="how-header"><p class="eyebrow">SMALL PIECES, CLEAR OWNERSHIP</p><h2 id="how-title">Neovim at the center.</h2><p>Neordr speaks the Herdr interfaces that Moshi already uses. Neither Moshi nor moshi-hook needs a patch.</p></div>
-      <div class="architecture" aria-label="Moshi and Herdr connect through Neordr to Neovim">
-        <div class="architecture-clients"><div>Moshi <small>Term + Chat View</small></div><div>Herdr <small>Interactive interface</small></div></div><span class="architecture-arrow" aria-hidden="true">↔</span><div class="architecture-bridge"><img src="assets/neordr-mark.svg" width="42" height="42" alt=""><strong>Neordr</strong><small>CLI + local bridge</small></div><span class="architecture-arrow" aria-hidden="true">↔</span><div class="architecture-editor"><strong>Neovim</strong><small>Editor · terminals · agents</small></div>
-      </div>
-      <div class="how-notes"><p><strong>One source of truth.</strong> Herdr’s complete contract types come from a pinned upstream source revision. Neordr implements the operations needed for its Neovim bridge.</p><p><strong>Shared by design.</strong> Attached clients share editor focus and layout. Neovim renders at the smallest attached UI size; detach unused connections to release that constraint.</p></div>
-    </div></section>
-
-    <section class="start wrap" id="start" aria-labelledby="start-title">
-      <div class="start-copy"><p class="eyebrow">GET CONNECTED</p><h2 id="start-title">Bring your<br>own Neovim.</h2><p>Neordr runs beside your editor. Install the CLI and Lua integration, then connect using the Herdr option in Moshi.</p><div class="platforms"><span>macOS</span><span>Linux</span><span>ARM64 + x86-64</span></div><p class="requirements">Requires Neovim 0.12+ with remote UI support.<br>Herdr and Moshi are installed separately.</p><a class="text-link" href="https://github.com/derekstavis/neordr/releases">Release binaries <span aria-hidden="true">↗</span></a></div>
-      <div class="setup"><div class="setup-header"><span>QUICK START</span><span>01—03</span></div><ol><li><h3>Install Neordr</h3><p>Download the archive for your host. It includes the executable and Neovim Lua integration.</p><a href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md">Installation instructions <span aria-hidden="true">↗</span></a></li><li><h3>Enable it in Neovim</h3><p>Add the bundled Lua integration to your runtimepath, then call:</p><pre><code>require('neordr').setup()</code></pre></li><li><h3>Start a managed terminal</h3><p>Run <code>:NeordrTerm</code>, launch your agent, and select the session in Moshi’s Herdr picker.</p></li></ol></div>
-      <div class="preview-note">Neordr is an independent project; it is not affiliated with Neovim, Moshi, or Herdr. Clients share editor focus and layout, and some Herdr features are not supported. See the documentation for compatibility details.</div>
+    <section class="guide">
+      <h2>Keep the editor you already use.</h2>
+      <details open><summary>Why use this alongside a terminal multiplexer?</summary><p>When your jobs live in Neovim splits, Neordr makes those buffers individually selectable in a compatible client. Select a job and you land in its split, ready to type, with the rest of your editor in view. Each editor on main appears as a workspace, each tabpage as a tab.</p></details>
+      <details><summary>How do I check on Claude or Codex from Moshi?</summary><p>Configure the <a href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md#connect-moshi">Moshi host, hooks, and Herdr alias</a>. Run <code>:NeordrTerm</code>, start your agent, and open the Herdr picker. Use Term for your editor or Chat for a detected conversation. Shared Codex daemons can prevent discovery. Answer approvals from one client at a time.</p></details>
+      <details><summary>Can I use the Herdr TUI?</summary><p>Yes. Keep the <a href="https://github.com/derekstavis/neordr/blob/main/docs/herdr-interface.md">real Herdr executable</a> separate from the Moshi alias. On main, run it with <code>--session default</code>. Neordr supports a subset of the TUI protocol. Herdr Core and Desktop use different interfaces.</p></details>
+      <details><summary>What happens when I disconnect?</summary><p>Detach to leave the editor and jobs running. Quitting Neovim ends its jobs. Clients share focus and layout, and the smallest attached UI limits the editor size. Keep the host running and use a trusted connection. Neordr provides no cloud relay.</p></details>
     </section>
   </main>
-  <footer class="footer wrap"><a class="brand" href="./"><img src="assets/neordr-wordmark.svg" alt="Neordr" width="130" height="32"></a><p>Your editor. Still yours.</p><a href="https://github.com/derekstavis/neordr">Source &amp; documentation <span aria-hidden="true">↗</span></a></footer>
+  <footer><span>Neordr · MIT · Independent of Neovim, Moshi, and Herdr</span><a href="https://github.com/derekstavis/neordr/issues">Report an issue</a></footer>
 </body>
 </html>

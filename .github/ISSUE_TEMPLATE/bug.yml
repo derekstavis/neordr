@@ -1,0 +1,25 @@
+name: Report a problem
+description: Installation, attachment, terminal or client behavior
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Remove private paths, hostnames, tokens and conversations. Do not post sensitive security issues here.
+  - type: textarea
+    id: versions
+    attributes:
+      label: Environment
+      description: OS and architecture, Neovim version, Neordr tag or commit, plugin manager, and any Moshi or Herdr versions.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the smallest sequence of steps, expected behavior and actual result. Does it happen in the disposable demo?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics
+      description: On main, include relevant lines from neordr doctor or checkhealth neordr, after removing personal details.
