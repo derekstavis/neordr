@@ -1,51 +1,89 @@
 const byId = (id) => document.getElementById(id)
-const choices = [...document.querySelectorAll('.choices button')]
-const hints = [
+const panes = {
+  checkout: 'Tests',
+  review: 'Agent review',
+  migrate: 'Migration',
+}
+const tour = [
+  ['review', 'chat', 'On your phone, check the agent’s reply in Moshi Chat.', 'Show editor'],
+  ['review', 'term', 'Term opens the same agent pane alongside checkout.py.', 'Check tests'],
+  ['checkout', 'term', 'Switch panes in storefront to check the coupon tests.', 'See results'],
   [
-    'One test passed. Detach before the next assertion.',
-    'Reconnect to check the coupon edge case.',
-    'Both tests passed in the same terminal.',
+    'checkout',
+    'term',
+    'Both tests passed. Now open a different Neovim workspace.',
+    'Open accounts',
   ],
   [
-    'Leave while the scripted reviewer checks a slug.',
-    'Reconnect to see the result of the review.',
-    'The reviewer checked repeated spaces in the same job.',
+    'migrate',
+    'term',
+    'Accounts runs in another editor. Check the SQLite migration.',
+    'See results',
   ],
-  [
-    'Detach before SQLite builds the index.',
-    'Reconnect to inspect the row count.',
-    'The index was created and the original row survived.',
-  ],
+  ['migrate', 'term', 'The row survived. Your storefront editor is still open.', 'Back to chat'],
 ]
-let selected = 0
-let step = 0
+let index = 0
 let timer
 function stopPlayback() {
   clearTimeout(timer)
   byId('pause').hidden = true
 }
-function play() {
+function select(next) {
   stopPlayback()
-  step = 0
+  index = next
   render()
+}
+function play() {
+  select(0)
   byId('pause').hidden = false
   function advance() {
-    step++
+    index++
     render()
-    if (step === 2) stopPlayback()
-    else timer = setTimeout(advance, 2400)
+    if (index === tour.length - 1) stopPlayback()
+    else timer = setTimeout(advance, 3200)
   }
-  timer = setTimeout(advance, 3000)
+  timer = setTimeout(advance, 3400)
 }
 byId('play').onclick = play
 byId('pause').onclick = () => {
   stopPlayback()
   byId('step').focus()
 }
+function sidebar() {
+  const groups = new Map()
+  for (const { workspace, name } of window.demos) {
+    if (!groups.has(workspace)) {
+      const group = document.createElement('div')
+      const label = document.createElement('h3')
+      label.textContent = workspace
+      group.append(label)
+      groups.set(workspace, group)
+      byId('workspaces').append(group)
+    }
+    const button = document.createElement('button')
+    button.textContent = panes[name]
+    button.dataset.pane = name
+    button.onclick = () => select(tour.findIndex(([pane]) => pane === name))
+    groups.get(workspace).append(button)
+  }
+}
 function render() {
-  const demo = window.demos[selected]
-  choices.forEach((button, i) => button.setAttribute('aria-pressed', i === selected))
-  byId('filename').textContent = byId('path').textContent = demo.name + '.py'
+  const [name, mode, hint, action] = tour[index]
+  const demo = window.demos.find((item) => item.name === name)
+  const chat = mode === 'chat'
+  for (const button of document.querySelectorAll('[data-pane]')) {
+    button.setAttribute('aria-pressed', button.dataset.pane === name)
+  }
+  byId('chatMode').disabled = name !== 'review'
+  byId('chatMode').setAttribute('aria-pressed', chat)
+  byId('termMode').setAttribute('aria-pressed', !chat)
+  byId('chat').hidden = !chat
+  byId('term').hidden = chat
+  byId('filename').textContent = byId('path').textContent = demo.filename
+  if (name === 'review') {
+    byId('question').textContent = demo.before.split('› ')[1]
+    byId('reply').textContent = demo.after.split('Agent › ')[1]
+  }
   byId('source').replaceChildren(
     ...demo.code.map((row) => {
       const line = document.createElement('div')
@@ -59,25 +97,19 @@ function render() {
     }),
   )
   byId('command').textContent = 'python3 -u ' + demo.name + '.py'
-  byId('output').textContent = step === 2 ? demo.after : demo.before
-  byId('away').hidden = step !== 1
-  byId('connection').textContent = ['Attached', 'Detached', 'Reattached'][step]
-  byId('hint').textContent = hints[selected][step]
-  byId('step').textContent = ['Detach', 'Reconnect', 'Replay'][step]
+  const finished = name === 'review' || name === tour[index - 1]?.[0]
+  byId('output').textContent = finished ? demo.after : demo.before
+  byId('hint').textContent = hint
+  byId('step').textContent = action
 }
-choices.forEach(
-  (button, i) =>
-    (button.onclick = () => {
-      stopPlayback()
-      selected = i
-      step = 0
-      render()
-    }),
-)
-byId('step').onclick = () => {
-  stopPlayback()
-  step = (step + 1) % 3
-  render()
+byId('step').onclick = () => select((index + 1) % tour.length)
+byId('chatMode').onclick = () => select(0)
+byId('termMode').onclick = () => {
+  if (index === 0) select(1)
+}
+byId('inspect').onclick = () => {
+  select(1)
+  byId('termMode').focus()
 }
 byId('copy').onclick = async (event) => {
   const button = event.currentTarget
@@ -92,8 +124,10 @@ byId('copy').onclick = async (event) => {
     button.textContent = 'Copy'
   }, 2000)
 }
-if (window.demos) render()
-else {
+if (window.demos) {
+  sidebar()
+  render()
+} else {
   byId('demo').hidden = true
   byId('play').hidden = true
 }

@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Your Neovim, wherever you are.</strong></p>
+<p align="center"><strong>Neovim is your multiplexer.</strong></p>
 
 <p align="center">
   <a href="https://github.com/derekstavis/neordr/actions/workflows/ci.yml">CI</a> ·
@@ -14,14 +14,26 @@
   <a href="https://derekstavis.github.io/neordr/">Website</a>
 </p>
 
-Run tests or a coding agent in a Neovim split. Detach, then reconnect from
-another terminal, [Moshi](https://getmoshi.app/docs/herdr), or the
-[Herdr TUI](https://github.com/herdrdev/herdr). **Neordr makes individual
-terminal buffers selectable while keeping the whole editor visible.** Your
-keymaps, unsaved edits, and running jobs stay in the same Neovim process.
+Neordr turns **Neovim into a multiplexer for [Moshi](https://getmoshi.app/docs/herdr)**.
+Pick up your work from a phone, tablet, or desktop, anywhere you can reach
+your host. Chat with a coding agent, switch to its terminal, then edit the
+file beside it with your own plugins and keymaps.
 
-[Try the interactive recordings](https://derekstavis.github.io/neordr/#demo)
-· [Download v0.1.0](https://github.com/derekstavis/neordr/releases/tag/v0.1.0)
+| In Neovim | In Moshi with Neordr on main |
+| --- | --- |
+| Each connected Neovim instance | A workspace in the Herdr picker |
+| Each tabpage | A tab in that workspace |
+| Each running terminal buffer | A pane you can select and type into |
+| A supported agent in a managed terminal | **Chat** when Moshi's hooks detect its conversation |
+| Your full editor, including file windows and terminals | **Term** with the selected pane focused |
+
+Imagine checking a coupon fix on your phone. Open the storefront workspace
+and ask the agent about discounts larger than the order. Switch from Chat to
+Term to inspect the calculation, select the test pane, then check a migration
+in a second Neovim workspace. Both editors keep running on your host.
+
+[Try the interactive walkthrough](https://derekstavis.github.io/neordr/#demo)
+· [Connect Moshi](docs/installation.md#connect-moshi)
 · [Compatibility limits](#compatibility-and-limits)
 
 ## Get started
@@ -37,10 +49,17 @@ git submodule update --init vendor/herdr
 python3 scripts/demo.py
 ```
 
-1. In the sample split, run `python3 checkout.py`. Wait for the first check.
-2. Press **Ctrl-B**, then **q**. At the prompt, press Enter to reconnect.
-3. Press Enter in the split to finish the tests. Detach again and type
-   `q` at the prompt to remove the temporary workspace. The checkout remains.
+1. In the **storefront** shell, run `python3 checkout.py`. After the first check,
+   press **Ctrl-B**, then **q** to detach.
+2. Choose **2** and press Enter to open the scripted review pane. Press Enter
+   in the pane to see the result. Detach again and choose **3** to open the
+   **accounts** workspace. Run `python3 migrate.py` there.
+3. Detach and choose **1**. Press Enter to finish the checkout tests right
+   where you left off. Detach and enter **q** at the menu to discard both editors.
+
+This CLI demo shows how workspaces and panes map to Neovim. For Chat View,
+[set up Moshi and its hooks](docs/installation.md#connect-moshi) and start
+Claude Code or Codex in a new `:NeordrTerm`.
 
 The demo runs real commands as your user in a temporary home. Use only trusted
 commands. See the [example projects](examples/demo) and

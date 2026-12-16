@@ -4,15 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#080f1b" />
-    <title>Neordr — Keep your Neovim session within reach</title>
+    <title>Neordr — Turn Neovim into your multiplexer</title>
     <meta
       name="description"
-      content="Reconnect to your running Neovim editor, terminal jobs and coding agents through Moshi, Herdr or the Neordr CLI. Try a recorded session or run a disposable workspace."
+      content="Use Neovim as your multiplexer. Chat with coding agents in Moshi or open your full editor and terminals from your phone, tablet, or desktop."
     />
-    <meta property="og:title" content="Neordr — Your Neovim, wherever you are." />
+    <meta property="og:title" content="Neordr — Neovim is your multiplexer." />
     <meta
       property="og:description"
-      content="Detach mid-test. Reconnect to the same split. Try three recorded Neovim sessions."
+      content="Every editor is a workspace. Every terminal is a pane. Switch from agent chat to full Neovim in Moshi."
     />
     <meta property="og:url" content="https://derekstavis.github.io/neordr/" />
     <link rel="icon" href="assets/neordr-mark.svg" />
@@ -41,10 +41,11 @@
     </header>
     <main>
       <section class="hero">
-        <h1>Your Neovim,<br /><em>wherever you are.</em></h1>
+        <h1>Neovim is your<br /><em>multiplexer.</em></h1>
         <p>
-          Reconnect to your running editor, terminals, and coding agents<br class="wide" />
-          from Moshi, Herdr, or another terminal.
+          Every editor is a workspace. Every terminal is a pane.<br class="wide" />
+          With Moshi, chat with your agents or open the full editor<br class="wide" />
+          from your phone, tablet, or desktop.
         </p>
         <div class="actions">
           <a class="primary" href="#start">Get started</a
@@ -54,43 +55,54 @@
         </div>
       </section>
       <section id="demo" aria-label="Recorded Neovim demos">
-        <div class="choices" aria-label="Choose a recording" role="group">
-          <button aria-pressed="true">Run tests</button
-          ><button aria-pressed="false">Agent review</button
-          ><button aria-pressed="false">SQL migration</button>
-        </div>
         <div class="window">
           <div class="bar">
-            <span class="lights" aria-hidden="true"></span><span>neordr session attach default</span
-            ><span id="connection">Attached</span>
+            <span>Moshi · Herdr</span>
+            <div class="modes" role="group" aria-label="Moshi view">
+              <button id="chatMode" aria-pressed="true">Chat</button>
+              <button id="termMode" aria-pressed="false">Term</button>
+            </div>
+            <span id="connection">Connected</span>
           </div>
-          <div class="screen">
-            <div class="tab">
-              <b>N</b><span id="filename"></span><span>Neordr &nbsp;/&nbsp; default</span>
-            </div>
-            <div id="source"></div>
-            <div class="status">
-              <b>CODE</b><span id="path"></span><span>Python &nbsp; 1:1</span>
-            </div>
-            <div class="shell">
-              <div id="command"></div>
-              <div id="output"></div>
-            </div>
-            <div class="status"><b>TERM</b> managed shell</div>
-            <div id="away" hidden>
-              <strong>UI detached</strong>Neovim and the job are still running on the host.
+          <div class="layout">
+            <aside aria-label="Neovim workspaces">
+              <strong>Workspaces</strong>
+              <div id="workspaces"></div>
+            </aside>
+            <div class="screen">
+              <div id="chat">
+                <div class="identity">Agent review <small>Scripted conversation</small></div>
+                <p id="question"></p>
+                <p id="reply"></p>
+                <button id="inspect">Open checkout.py in Term</button>
+              </div>
+              <div id="term" hidden>
+                <div class="tab">
+                  <b>N</b><span id="filename"></span><span>Neordr &nbsp;/&nbsp; default</span>
+                </div>
+                <div id="source"></div>
+                <div class="status">
+                  <b>CODE</b><span id="path"></span><span>Python &nbsp; 1:1</span>
+                </div>
+                <div class="shell">
+                  <div id="command"></div>
+                  <div id="output"></div>
+                </div>
+                <div class="status"><b>TERM</b> managed shell</div>
+              </div>
             </div>
           </div>
           <div class="control">
             <div id="hint" aria-live="polite"></div>
             <div class="actions">
               <button id="pause" hidden>Pause</button
-              ><button class="primary" id="step">Detach</button>
+              ><button class="primary" id="step">Show editor</button>
             </div>
           </div>
         </div>
         <p class="caption">
-          Interactive replay of real Neordr sessions on main. The agent dialogue is scripted.
+          Illustrated Moshi interface. Neordr recorded two real editors and three terminal panes on
+          main.
           <a href="https://github.com/derekstavis/neordr/tree/main/examples/demo">View fixtures</a>
         </p>
         <noscript>Enable JavaScript for the recordings or try the local demo below.</noscript>
@@ -99,8 +111,12 @@
         <div>
           <h2>Try it in your terminal.</h2>
           <p>
-            Launch a temporary Neovim workspace with a sample checkout module and a shell. Your
-            config stays untouched.
+            Explore two Neovim workspaces and three panes without changing your config. The local
+            demo uses the CLI. For Chat View,
+            <a
+              href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md#connect-moshi"
+              >connect Moshi</a
+            >.
           </p>
           <p>
             For macOS or Linux with Neovim 0.12+, Git, rustup, and Python 3.10+. The first run
@@ -122,20 +138,21 @@ python3 scripts/demo.py</pre
           </div>
           <p>
             Run <code>python3 checkout.py</code>. Press <kbd>Ctrl-B</kbd> then <kbd>q</kbd> to
-            detach. Press Enter to reconnect, then Enter to finish the tests. Detach again and type
-            <kbd>q</kbd> at the prompt to discard the workspace.
+            detach. Pick <kbd>2</kbd> for the scripted review or <kbd>3</kbd> for the accounts
+            workspace. Return with <kbd>1</kbd> and press Enter to finish the tests. Detach and
+            choose <kbd>q</kbd> to clean up.
           </p>
         </div>
       </section>
       <section class="guide">
-        <h2>Keep the editor you already use.</h2>
+        <h2>How Neovim becomes your multiplexer</h2>
         <details open>
-          <summary>Why use this alongside a terminal multiplexer?</summary>
+          <summary>What shows up in Moshi?</summary>
           <p>
-            When your jobs live in Neovim splits, Neordr makes those buffers individually selectable
-            in a compatible client. Select a job and you land in its split, ready to type, with the
-            rest of your editor in view. Each editor on main appears as a workspace, each tabpage as
-            a tab.
+            Open Neovim in two projects with Neordr enabled on main. In Moshi’s Herdr picker, choose
+            <code>default</code>. Each editor is a workspace, each tabpage is a tab, and each
+            running terminal buffer is a pane. Select a pane to focus that terminal in the full
+            editor, with your files, plugins, and keymaps at hand.
           </p>
         </details>
         <details>
@@ -145,9 +162,10 @@ python3 scripts/demo.py</pre
             <a
               href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md#connect-moshi"
               >Moshi host, hooks, and Herdr alias</a
-            >. Run <code>:NeordrTerm</code>, start your agent, and open the Herdr picker. Use Term
-            for your editor or Chat for a detected conversation. Shared Codex daemons can prevent
-            discovery. Answer approvals from one client at a time.
+            >. Run <code>:NeordrTerm</code>, start your agent, and open the Herdr picker. Choose
+            Chat to follow a supported agent’s conversation. Switch to Term to edit a file or type
+            directly into that same session. Shared Codex daemons can prevent discovery. Answer
+            approvals from one client at a time.
           </p>
         </details>
         <details>

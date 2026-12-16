@@ -1,9 +1,10 @@
 # Neordr identity
 
-**Your Neovim, wherever you are.** Show a developer leaving a job in a split
-and reconnecting to it. Use “detach” for leaving a UI and “quit” for ending
-an editor. Be explicit about which process keeps running and which client
-provides each feature.
+**Neovim is your multiplexer.** Start with the relationship between an editor
+and its workspace, a terminal buffer and its pane. Show how a developer can
+read a conversation on a phone, switch to the full editor in Term, and pick
+another job from the same workspace. Keep the same file and agent visible
+across views. Name Moshi as the provider of Chat View for detected agents.
 
 The geometric N links two panes. Use the [mark](../site/assets/neordr-mark.svg)
 at 24px or larger, or the [light](../site/assets/neordr-wordmark.svg) and

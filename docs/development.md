@@ -287,19 +287,23 @@ python3 scripts/demo.py --record
 python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 ```
 
-Open http://127.0.0.1:8080/ and test Detach, Reconnect and Replay in each
-scenario. Run `python3 scripts/demo.py` for an interactive disposable editor.
+Open http://127.0.0.1:8080/ and switch the review between Chat and Term.
+Check both storefront panes and the accounts workspace. Run
+`python3 scripts/demo.py` to navigate those panes locally with the CLI.
 
-Each [fixture](../examples/demo) uses a new temporary home, router, Neovim
-process and managed Python job. The recorder attaches the CLI in a PTY, reads
-syntax groups and pane text, sends Ctrl-B q, verifies the UI count falls to
-zero, and advances the job before reattaching. It verifies the original pane
-and source before writing `site/demos.js`. The page reconstructs these states
-in HTML. No remote shell runs in the browser. The review uses scripted text.
-Only the source excerpt and terminal output are exported. Keep both free of
-personal information.
+The [fixtures](../examples/demo) share a temporary home and router. Two Neovim
+processes register as separate workspaces. The recorder starts three managed
+terminal jobs, focuses each pane through the router, attaches the CLI in a PTY
+and reads syntax groups and pane text. After Ctrl-B q it checks that the UI
+count falls to zero and advances the job. It verifies the original pane and
+source after reattaching before writing `site/demos.js`.
+
+The browser recreates the workspace picker and Chat and Term views in HTML.
+The review uses scripted dialogue and runs a real check against checkout.py.
+No Moshi client or model runs during recording. Keep all fixture names, source
+and output free of personal data.
 
 To add a scenario, create a Python fixture with an input checkpoint and a
-final input to hold the job open. Register its name and output markers in
-`CASES`, and add the corresponding selector and captions in the site.
+final input to hold the job open. Register its workspace, name and output
+markers in `CASES`, then add its pane label and tour steps in `site/app.js`.
 A failed recording stops publication. Only the static site directory ships.

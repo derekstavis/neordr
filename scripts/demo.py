@@ -19,9 +19,9 @@ from moshi_smoke import ROOT, eventually, lua, rpc
 
 BIN = ROOT / "target/debug/neordr"
 CASES = [
-    ("checkout", "applies a coupon", "2 passed"),
-    ("review", "Check whitespace", "regression check passed"),
-    ("migrate", "before migration", "1 row preserved"),
+    ("storefront", "checkout", "applies a coupon", "2 passed"),
+    ("storefront", "review", "coupon is used", "regression check passed"),
+    ("accounts", "migrate", "before migration", "1 row preserved"),
 ]
 
 
@@ -40,10 +40,10 @@ def child(command, env, **options):
                 process.wait()
 
 
-def record(case, attach, env, router, evaluate):
-    name, start, end = case
-    evaluate(f"vim.cmd('edit {name}.py'); vim.cmd('NeordrTerm python3 -u {name}.py')")
-    pane = eventually(lambda: next(iter(rpc(router, "pane.list")["panes"]), None))["pane_id"]
+def record(case, attach, env, router, evaluate, pane):
+    workspace, name, start, end = case
+    filename = "checkout.py" if name == "review" else name + ".py"
+    rpc(router, "pane.focus", {"pane_id": pane})
 
     def capture(marker):
         def read():
@@ -70,7 +70,7 @@ def record(case, attach, env, router, evaluate):
 
             reader = threading.Thread(target=drain, daemon=True)
             reader.start()
-            eventually(lambda: evaluate("return #vim.api.nvim_list_uis()") == "1" and name.encode() in output)
+            eventually(lambda: evaluate("return #vim.api.nvim_list_uis()") == "1" and filename.encode() in output)
             text = capture(marker)
             code = json.loads(evaluate((ROOT / "examples/demo/capture.lua").read_text()))
             os.write(master, b"\x02q")
@@ -86,49 +86,75 @@ def record(case, attach, env, router, evaluate):
     after, restored = connected(end)
     if code != restored or not any(color for row in code for color, _ in row):
         raise RuntimeError("Editor changed during reconnect")
-    return dict(name=name, code=code, before=before, after=after)
+    return dict(workspace=workspace, name=name, filename=filename, code=code, before=before, after=after)
 
 
-def run(case=None):
+def start_editor(stack, env, root, workspace, router):
+    directory = root / workspace
+    directory.mkdir()
+    for path in (ROOT / "examples/demo").glob("*.py"):
+        (directory / path.name).write_bytes(path.read_bytes())
+    address = root / (workspace + ".sock")
+    editor = stack.enter_context(child(
+        ["nvim", "--headless", "-i", "NONE", "-u", ROOT / "examples/demo/init.lua",
+         "--listen", address], {**env, "DEMO_WORKSPACE": workspace}, cwd=directory,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
+
+    def evaluate(code):
+        return lua(env, address, code)
+
+    def quit_editor():
+        if editor.poll() is None and address.exists():
+            subprocess.run(["nvim", "--server", address, "--remote-send", "<C-\\><C-N>:qa!<CR>"],
+                           env=env, capture_output=True, timeout=5)
+            try:
+                editor.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass  # The child context handles unresponsive processes.
+
+    stack.callback(quit_editor)
+    eventually(lambda: any(w["workspace_id"].split(":")[0] == workspace
+                           for w in rpc(router, "workspace.list")["workspaces"]))
+    return evaluate
+
+
+def run(recording=False):
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="nd-") as tmp, ExitStack() as stack:
         root = Path(tmp).resolve()
         env = dict(PATH=os.environ["PATH"], HOME=str(root), SHELL="/bin/sh",
                    TERM="xterm-256color", LANG="en_US.UTF-8", PYTHONUTF8="1",
-                   XDG_CONFIG_HOME=str(root / "config"), NVIM_LOG_FILE=str(root / "log"))
+                   XDG_CONFIG_HOME=str(root / "config"), NVIM_LOG_FILE=str(root / "log"),
+                   DEMO_ROOT=str(ROOT))
         router = root / "config/herdr/herdr.sock"
-        address = root / "n.sock"
-        for path in (ROOT / "examples/demo").glob("*.py"):
-            (root / path.name).write_bytes(path.read_bytes())
-        env["DEMO_ROOT"] = str(ROOT)
-        init = ROOT / "examples/demo/init.lua"
-        options = dict(cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        stack.enter_context(child([BIN, "router"], env, **options))
+        stack.enter_context(child([BIN, "router"], env, cwd=root, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL))
         eventually(lambda: rpc(router, "ping"))
-        editor = stack.enter_context(child(["nvim", "--headless", "-i", "NONE", "-u", init,
-                                   "--listen", address], env, **options))
-        def evaluate(code):
-            return lua(env, address, code)
-
-        def quit_editor():
-            if editor.poll() is None and address.exists():
-                # Only the temporary editor belongs to this demo.
-                subprocess.run(["nvim", "--server", address, "--remote-send", "<C-\\><C-N>:qa!<CR>"],
-                               env=env, capture_output=True, timeout=5)
-                try:
-                    editor.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    pass  # The child context handles unresponsive processes.
-
-        stack.callback(quit_editor)
-        eventually(lambda: rpc(router, "workspace.list")["workspaces"])
         attach = [BIN, "session", "attach", "default"]
-        if case:
-            return record(case, attach, env, router, evaluate)
-        evaluate("vim.cmd('edit checkout.py'); vim.cmd('NeordrTerm')")
+        editors, panes = {}, {}
+        for workspace, name, *_ in CASES:
+            if workspace not in editors:
+                editors[workspace] = start_editor(stack, env, root, workspace, router)
+            else:
+                editors[workspace]("vim.cmd('tabnew')")
+            filename = "checkout.py" if name == "review" else name + ".py"
+            command = f" python3 -u {name}.py" if recording or name == "review" else ""
+            editors[workspace](f"vim.cmd('edit {filename}'); vim.cmd('NeordrTerm{command}')")
+            endpoint = router.parent / "sessions" / workspace / "herdr.sock"
+            panes[name] = eventually(lambda: next(
+                (p["pane_id"] for p in rpc(endpoint, "pane.list")["panes"]
+                 if p["pane_id"] not in panes.values()), None))
+        if recording:
+            return [record(case, attach, env, router, editors[case[0]], panes[case[1]])
+                    for case in CASES]
+        selected = "checkout"
         while True:
+            rpc(router, "pane.focus", {"pane_id": panes[selected]})
             subprocess.run(attach, env=env, cwd=root, check=True)
-            if not address.exists() or input("Enter to reconnect, q to discard this demo: ").lower() == "q":
+            print("storefront   1  checkout shell    2  scripted review\naccounts     3  migration shell")
+            choice = input("Enter to reconnect, 1–3 to switch panes, q to discard this demo: ").strip()
+            if choice == "q":
                 break
+            selected = {"1": "checkout", "2": "review", "3": "migrate"}.get(choice, selected)
 
 
 if __name__ == "__main__":
@@ -137,7 +163,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     subprocess.run(["cargo", "build", "--locked", "--bin", "neordr"], cwd=ROOT, check=True)
     if args.record:
-        data = [run(case) for case in CASES]
+        data = run(recording=True)
         (ROOT / "site/demos.js").write_text("window.demos = " + json.dumps(data, indent=2) + ";\n")
     else:
         run()
