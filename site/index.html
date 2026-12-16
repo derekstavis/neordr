@@ -1,74 +1,180 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#080f1b">
-  <title>Neordr — Keep your Neovim session within reach</title>
-  <meta name="description" content="Reconnect to your running Neovim editor, terminal jobs and coding agents through Moshi, Herdr or the Neordr CLI. Try a recorded session or run a disposable workspace.">
-  <meta property="og:title" content="Neordr — Your Neovim, wherever you are.">
-  <meta property="og:description" content="Detach mid-test. Reconnect to the same split. Try three recorded Neovim sessions.">
-  <meta property="og:url" content="https://derekstavis.github.io/neordr/">
-  <link rel="icon" href="assets/neordr-mark.svg">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="sky.js"></script>
-  <script defer src="demos.js"></script>
-  <script defer src="app.js"></script>
-</head>
-<body>
-  <canvas id="sky" aria-hidden="true"></canvas>
-  <header>
-    <a href="./"><img src="assets/neordr-wordmark-dark.svg" width="146" height="36" alt="Neordr"></a>
-    <nav><a href="#demo">Demos</a><a href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md">Docs</a>
-      <a class="github" href="https://github.com/derekstavis/neordr"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 .7a11.6 11.6 0 0 0-3.7 22.6c.6.1.8-.2.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.3 1.8 1.3 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.3-3.2-.1-.3-.5-1.6.1-3.3 0 0 1-.3 3.3 1.2 1.9-.5 3.9-.5 5.8 0 2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 3 .1 3.3.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.8 1.1.8 2.2v3.2c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"/></svg>GitHub</a></nav>
-  </header>
-  <main>
-    <section class="hero">
-      <h1>Your Neovim,<br><em>wherever you are.</em></h1>
-      <p>Reconnect to your running editor, terminals, and coding agents<br class="wide"> from Moshi, Herdr, or another terminal.</p>
-      <div class="actions"><a class="primary" href="#start">Get started</a><a class="secondary" href="#demo"><span aria-hidden="true">▶</span> Try a demo</a></div>
-    </section>
-    <section id="demo" aria-label="Recorded Neovim demos">
-      <div class="choices" aria-label="Choose a recording" role="group">
-        <button aria-pressed="true">Run tests</button><button aria-pressed="false">Agent review</button><button aria-pressed="false">SQL migration</button>
-      </div>
-      <div class="window">
-        <div class="bar"><span class="lights" aria-hidden="true"></span><span>neordr session attach default</span><span id="connection">Attached</span></div>
-        <div class="screen">
-          <div class="tab"><b>N</b><span id="filename"></span><span>Neordr &nbsp;/&nbsp; default</span></div>
-          <div id="source"></div>
-          <div class="status"><b>CODE</b><span id="path"></span><span>Python &nbsp; 1:1</span></div>
-          <div class="shell"><div id="command"></div><div id="output"></div></div>
-          <div class="status"><b>TERM</b> managed shell</div>
-          <div id="away" hidden><strong>UI detached</strong>Neovim and the job are still running on the host.</div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#080f1b" />
+    <title>Neordr — Keep your Neovim session within reach</title>
+    <meta
+      name="description"
+      content="Reconnect to your running Neovim editor, terminal jobs and coding agents through Moshi, Herdr or the Neordr CLI. Try a recorded session or run a disposable workspace."
+    />
+    <meta property="og:title" content="Neordr — Your Neovim, wherever you are." />
+    <meta
+      property="og:description"
+      content="Detach mid-test. Reconnect to the same split. Try three recorded Neovim sessions."
+    />
+    <meta property="og:url" content="https://derekstavis.github.io/neordr/" />
+    <link rel="icon" href="assets/neordr-mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="sky.js"></script>
+    <script defer src="demos.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <header>
+      <a href="./"
+        ><img src="assets/neordr-wordmark-dark.svg" width="146" height="36" alt="Neordr"
+      /></a>
+      <nav>
+        <a href="#demo">Demos</a
+        ><a href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md">Docs</a>
+        <a class="github" href="https://github.com/derekstavis/neordr"
+          ><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+            <path
+              d="M12 .7a11.6 11.6 0 0 0-3.7 22.6c.6.1.8-.2.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.3 1.8 1.3 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.3-3.2-.1-.3-.5-1.6.1-3.3 0 0 1-.3 3.3 1.2 1.9-.5 3.9-.5 5.8 0 2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 3 .1 3.3.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.8 1.1.8 2.2v3.2c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"
+            /></svg
+          >GitHub</a
+        >
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>Your Neovim,<br /><em>wherever you are.</em></h1>
+        <p>
+          Reconnect to your running editor, terminals, and coding agents<br class="wide" />
+          from Moshi, Herdr, or another terminal.
+        </p>
+        <div class="actions">
+          <a class="primary" href="#start">Get started</a
+          ><a class="secondary" id="play" href="#demo"
+            ><span aria-hidden="true">▶</span> Play demo</a
+          >
         </div>
-        <div class="control"><div id="hint" aria-live="polite"></div><button class="primary" id="step">Detach</button></div>
-      </div>
-      <p class="caption">Interactive replay of real Neordr sessions on main. The agent dialogue is scripted. <a href="https://github.com/derekstavis/neordr/tree/main/examples/demo">View fixtures</a></p>
-      <noscript>Enable JavaScript for the recordings or try the local demo below.</noscript>
-    </section>
-    <section id="start">
-      <div><h2>Try it in your terminal.</h2>
-        <p>Launch a temporary Neovim workspace with a sample checkout module and a shell. Your config stays untouched.</p>
-        <p>For macOS or Linux with Neovim 0.12+, Git, rustup, and Python 3.10+. The first run compiles Neordr from source.</p>
-        <a href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md">Install permanently or download v0.1.0</a>
-      </div>
-      <div>
-        <div class="snippet"><div>Shell · main <button id="copy">Copy</button></div><pre id="commands">git clone https://github.com/derekstavis/neordr.git
+      </section>
+      <section id="demo" aria-label="Recorded Neovim demos">
+        <div class="choices" aria-label="Choose a recording" role="group">
+          <button aria-pressed="true">Run tests</button
+          ><button aria-pressed="false">Agent review</button
+          ><button aria-pressed="false">SQL migration</button>
+        </div>
+        <div class="window">
+          <div class="bar">
+            <span class="lights" aria-hidden="true"></span><span>neordr session attach default</span
+            ><span id="connection">Attached</span>
+          </div>
+          <div class="screen">
+            <div class="tab">
+              <b>N</b><span id="filename"></span><span>Neordr &nbsp;/&nbsp; default</span>
+            </div>
+            <div id="source"></div>
+            <div class="status">
+              <b>CODE</b><span id="path"></span><span>Python &nbsp; 1:1</span>
+            </div>
+            <div class="shell">
+              <div id="command"></div>
+              <div id="output"></div>
+            </div>
+            <div class="status"><b>TERM</b> managed shell</div>
+            <div id="away" hidden>
+              <strong>UI detached</strong>Neovim and the job are still running on the host.
+            </div>
+          </div>
+          <div class="control">
+            <div id="hint" aria-live="polite"></div>
+            <div class="actions">
+              <button id="pause" hidden>Pause</button
+              ><button class="primary" id="step">Detach</button>
+            </div>
+          </div>
+        </div>
+        <p class="caption">
+          Interactive replay of real Neordr sessions on main. The agent dialogue is scripted.
+          <a href="https://github.com/derekstavis/neordr/tree/main/examples/demo">View fixtures</a>
+        </p>
+        <noscript>Enable JavaScript for the recordings or try the local demo below.</noscript>
+      </section>
+      <section id="start">
+        <div>
+          <h2>Try it in your terminal.</h2>
+          <p>
+            Launch a temporary Neovim workspace with a sample checkout module and a shell. Your
+            config stays untouched.
+          </p>
+          <p>
+            For macOS or Linux with Neovim 0.12+, Git, rustup, and Python 3.10+. The first run
+            compiles Neordr from source.
+          </p>
+          <a href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md"
+            >Install permanently or download v0.1.0</a
+          >
+        </div>
+        <div>
+          <div class="snippet">
+            <div>Shell · main <button id="copy">Copy</button></div>
+            <pre id="commands">
+git clone https://github.com/derekstavis/neordr.git
 cd neordr
 git submodule update --init vendor/herdr
-python3 scripts/demo.py</pre></div>
-        <p>Run <code>python3 checkout.py</code>. Press <kbd>Ctrl-B</kbd> then <kbd>q</kbd> to detach. Press Enter to reconnect, then Enter to finish the tests. Detach again and type <kbd>q</kbd> at the prompt to discard the workspace.</p>
-      </div>
-    </section>
-    <section class="guide">
-      <h2>Keep the editor you already use.</h2>
-      <details open><summary>Why use this alongside a terminal multiplexer?</summary><p>When your jobs live in Neovim splits, Neordr makes those buffers individually selectable in a compatible client. Select a job and you land in its split, ready to type, with the rest of your editor in view. Each editor on main appears as a workspace, each tabpage as a tab.</p></details>
-      <details><summary>How do I check on Claude or Codex from Moshi?</summary><p>Configure the <a href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md#connect-moshi">Moshi host, hooks, and Herdr alias</a>. Run <code>:NeordrTerm</code>, start your agent, and open the Herdr picker. Use Term for your editor or Chat for a detected conversation. Shared Codex daemons can prevent discovery. Answer approvals from one client at a time.</p></details>
-      <details><summary>Can I use the Herdr TUI?</summary><p>Yes. Keep the <a href="https://github.com/derekstavis/neordr/blob/main/docs/herdr-interface.md">real Herdr executable</a> separate from the Moshi alias. On main, run it with <code>--session default</code>. Neordr supports a subset of the TUI protocol. Herdr Core and Desktop use different interfaces.</p></details>
-      <details><summary>What happens when I disconnect?</summary><p>Detach to leave the editor and jobs running. Quitting Neovim ends its jobs. Clients share focus and layout, and the smallest attached UI limits the editor size. Keep the host running and use a trusted connection. Neordr provides no cloud relay.</p></details>
-    </section>
-  </main>
-  <footer><span>Neordr · MIT · Independent of Neovim, Moshi, and Herdr</span><a href="https://github.com/derekstavis/neordr/issues">Report an issue</a></footer>
-</body>
+python3 scripts/demo.py</pre
+            >
+          </div>
+          <p>
+            Run <code>python3 checkout.py</code>. Press <kbd>Ctrl-B</kbd> then <kbd>q</kbd> to
+            detach. Press Enter to reconnect, then Enter to finish the tests. Detach again and type
+            <kbd>q</kbd> at the prompt to discard the workspace.
+          </p>
+        </div>
+      </section>
+      <section class="guide">
+        <h2>Keep the editor you already use.</h2>
+        <details open>
+          <summary>Why use this alongside a terminal multiplexer?</summary>
+          <p>
+            When your jobs live in Neovim splits, Neordr makes those buffers individually selectable
+            in a compatible client. Select a job and you land in its split, ready to type, with the
+            rest of your editor in view. Each editor on main appears as a workspace, each tabpage as
+            a tab.
+          </p>
+        </details>
+        <details>
+          <summary>How do I check on Claude or Codex from Moshi?</summary>
+          <p>
+            Configure the
+            <a
+              href="https://github.com/derekstavis/neordr/blob/main/docs/installation.md#connect-moshi"
+              >Moshi host, hooks, and Herdr alias</a
+            >. Run <code>:NeordrTerm</code>, start your agent, and open the Herdr picker. Use Term
+            for your editor or Chat for a detected conversation. Shared Codex daemons can prevent
+            discovery. Answer approvals from one client at a time.
+          </p>
+        </details>
+        <details>
+          <summary>Can I use the Herdr TUI?</summary>
+          <p>
+            Yes. Keep the
+            <a href="https://github.com/derekstavis/neordr/blob/main/docs/herdr-interface.md"
+              >real Herdr executable</a
+            >
+            separate from the Moshi alias. On main, run it with <code>--session default</code>.
+            Neordr supports a subset of the TUI protocol. Herdr Core and Desktop use different
+            interfaces.
+          </p>
+        </details>
+        <details>
+          <summary>What happens when I disconnect?</summary>
+          <p>
+            Detach to leave the editor and jobs running. Quitting Neovim ends its jobs. Clients
+            share focus and layout, and the smallest attached UI limits the editor size. Keep the
+            host running and use a trusted connection. Neordr provides no cloud relay.
+          </p>
+        </details>
+      </section>
+    </main>
+    <footer>
+      <span>Neordr · MIT · Independent of Neovim, Moshi, and Herdr</span
+      ><a href="https://github.com/derekstavis/neordr/issues">Report an issue</a>
+    </footer>
+  </body>
 </html>

@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Try Neordr locally or record verified snapshots for Pages."""
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
 import pty
+import struct
 import subprocess
 import sys
 import tempfile
-import threading
 import termios
-import fcntl
-import struct
+import threading
 from contextlib import ExitStack, contextmanager
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
@@ -84,7 +84,7 @@ def record(case, attach, env, router, evaluate):
     evaluate("vim.fn.chansend(vim.b.terminal_job_id, '\\n')")
     capture(end)
     after, restored = connected(end)
-    if code != restored or not code:
+    if code != restored or not any(color for row in code for color, _ in row):
         raise RuntimeError("Editor changed during reconnect")
     return dict(name=name, code=code, before=before, after=after)
 
@@ -104,9 +104,22 @@ def run(case=None):
         options = dict(cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         stack.enter_context(child([BIN, "router"], env, **options))
         eventually(lambda: rpc(router, "ping"))
-        stack.enter_context(child(["nvim", "--headless", "-i", "NONE", "-u", init,
+        editor = stack.enter_context(child(["nvim", "--headless", "-i", "NONE", "-u", init,
                                    "--listen", address], env, **options))
-        evaluate = lambda code: lua(env, address, code)
+        def evaluate(code):
+            return lua(env, address, code)
+
+        def quit_editor():
+            if editor.poll() is None and address.exists():
+                # Only the temporary editor belongs to this demo.
+                subprocess.run(["nvim", "--server", address, "--remote-send", "<C-\\><C-N>:qa!<CR>"],
+                               env=env, capture_output=True, timeout=5)
+                try:
+                    editor.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass  # The child context handles unresponsive processes.
+
+        stack.callback(quit_editor)
         eventually(lambda: rpc(router, "workspace.list")["workspaces"])
         attach = [BIN, "session", "attach", "default"]
         if case:

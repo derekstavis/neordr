@@ -278,7 +278,7 @@ manual tag input to retry; published assets are never overwritten.
 
 ## Website demos
 
-The Website workflow builds main and records fresh data before every Pages
+The Website workflow tests recordings on pull requests and rebuilds them before every Pages
 deployment. No screenshots or generated JavaScript need committing. To preview
 with Neovim 0.12+, Python 3.10+ and the repository toolchain, run
 
